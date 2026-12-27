@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>World of Backyard</title>
+  </head>
+  <body>
+    <div id="fade"></div>
+    <div id="title">
+      <h1>World of<br />Backyard</h1>
+      <p>เราเป็นเด็กที่หลงเข้าไปในอาณาจักรจิ๋ว ในสวนหลังบ้านของตัวเอง เอาตัวรอดให้ได้ แล้วหาทางกลับบ้าน</p>
+      <div class="row">
+        <button id="continue" hidden>เล่นต่อ</button>
+        <button id="start" disabled>กำลังปลูกหญ้า</button>
+      </div>
+      <progress id="load" max="1" value="0" aria-label="ความคืบหน้าการโหลด"></progress>
+    </div>
+    <div id="hud" class="hud">
+      <div id="guide">
+        <div id="goal" role="status"></div>
+        <div id="mark" hidden>
+          <svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21 12 16.5 4 21Z" /></svg
+          ><span id="markText"></span>
+        </div>
+      </div>
+      <div id="sky"><canvas id="dial" width="336" height="336" aria-hidden="true"></canvas><span id="day"></span></div>
+      <div id="body"></div>
+      <div id="slots"></div>
+      <div id="prompt"></div>
+      <div id="threat"></div>
+    </div>
+    <div id="toast" role="status"></div>
+    <div id="card" role="status"></div>
+    <button id="talk" hidden></button>
+    <dialog id="bag"></dialog>
+    <dialog id="pause"></dialog>
+    <dialog id="map"></dialog>
+    <dialog id="end"></dialog>
+    <script type="module" src="/src/boot.ts"></script>
+  </body>
+</html>

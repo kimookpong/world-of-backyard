@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<!--
+  World of Backyard: ฉากคอนเซ็ปต์ (look-dev) สำหรับพิสูจน์ทิศทางภาพและแกนการเล่น
+  ดับเบิลคลิกเปิดได้เลย (ต้องต่ออินเทอร์เน็ตเพื่อโหลด three.js และฟอนต์)
+  พารามิเตอร์: ?webgl=1 บังคับ WebGL2, ?q=low|mid|high คุณภาพ, ?gpu=1 แสดงเวลา GPU
+  หน่วยในฉาก: 1 หน่วย = 1 ซม.
+-->
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>World of Backyard: ฉากคอนเซ็ปต์</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#f6eeda; --ink:#2c2a1c; --leaf:#3f5a22; --sun:#ffd27a; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; overflow:hidden; background:#1c2110; font-family:"Mali",sans-serif; color:var(--paper); }
+  canvas { position:fixed; inset:0; display:block; touch-action:none; cursor:grab; }
+  canvas:active { cursor:grabbing; }
+  #title { position:fixed; inset:0; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start;
+    padding:clamp(24px,6vw,84px); transition:opacity .9s; background:linear-gradient(180deg,transparent 45%,rgba(18,22,8,.62)); }
+  #title.off { opacity:0; pointer-events:none; }
+  h1 { font-size:clamp(44px,8vw,104px); line-height:1; font-weight:700; letter-spacing:-.02em; text-wrap:balance; text-shadow:0 2px 30px rgba(20,20,0,.45); }
+  #title p { max-width:34em; margin:18px 0 26px; font-size:18px; line-height:1.65; }
+  button { font:600 19px "Mali",sans-serif; color:var(--ink); background:var(--sun); border:0; border-radius:12px; padding:13px 30px; cursor:pointer; }
+  button:hover { background:#ffe0a0; } button:active { transform:translateY(1px); }
+  button:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+  button[disabled] { background:#cfc6a8; cursor:progress; }
+  .hud { opacity:0; transition:opacity .6s; pointer-events:none; } .play .hud { opacity:1; } .clean .hud { opacity:0; }
+  #count { position:fixed; top:22px; right:24px; font-weight:600; font-size:17px; text-shadow:0 1px 8px #0009; }
+  #keys { position:fixed; left:24px; bottom:20px; font-size:14.5px; line-height:1.75; text-shadow:0 1px 6px #000b; }
+  kbd { font:600 12.5px "Mali",sans-serif; background:rgba(246,238,218,.92); color:var(--ink); border-radius:5px; padding:1px 7px; }
+  #prompt { position:fixed; left:50%; bottom:17%; transform:translateX(-50%); font-size:18px; font-weight:600; text-shadow:0 1px 10px #000c; white-space:nowrap; }
+  #card { position:fixed; right:24px; top:62px; width:min(320px,calc(100vw - 48px)); background:var(--paper); color:var(--ink); border-radius:6px; padding:18px 20px 19px;
+    box-shadow:0 10px 34px rgba(20,18,0,.35); transform:translateX(calc(100% + 40px)) rotate(3deg); transition:transform .7s cubic-bezier(.16,1,.3,1); }
+  #card.on { transform:rotate(-1deg); }
+  #card h2 { font-size:25px; line-height:1.25; } #card i { font-size:14px; color:#5d5a40; } #card p { margin-top:9px; font-size:15.5px; line-height:1.6; }
+  #card b { color:var(--leaf); }
+  #gpu { position:fixed; left:24px; top:20px; font:500 13px ui-monospace,monospace; text-shadow:0 1px 4px #000; white-space:pre; }
+  @media (prefers-reduced-motion:reduce){ #card,#title{transition-duration:.01s} }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="title">
+  <h1>World of<br>Backyard</h1>
+  <p>คุณสูงแค่ 2 เซนติเมตร และหลังบ้านคือทั้งโลก ออกเดินเข้าป่าหญ้า ทำความรู้จักแมลง แล้วขึ้นขี่เต่าทองบินดูสวนจากข้างบน</p>
+  <button id="start" disabled>กำลังปลูกหญ้า…</button>
+</div>
+<div id="count" class="hud"></div>
+<div id="keys" class="hud"><kbd>W A S D</kbd> เดิน &nbsp;<kbd>Shift</kbd> วิ่ง &nbsp;<kbd>Space</kbd> กระโดด / บินขึ้น &nbsp;<kbd>C</kbd> บินลง<br>ลากเมาส์เพื่อหันกล้อง &nbsp;ล้อเมาส์ซูม &nbsp;<kbd>E</kbd> ขี่ / ลง &nbsp;<kbd>T</kbd> กลางวัน-กลางคืน &nbsp;<kbd>H</kbd> ซ่อนข้อความ</div>
+<div id="prompt" class="hud"></div>
+<div id="card" role="status"></div>
+<div id="gpu"></div>
+
+<script type="module">
+import * as THREE from 'three/webgpu';
+import * as T from 'three/tsl';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
+const { Fn, uniform, vec2, vec3, vec4, float, mix, smoothstep, sin, cos, abs, fract, pow, dot, normalize, length, max, min, clamp, exp,
+  uv, time, hash, varying, instanceIndex, positionLocal, positionWorld, positionGeometry, normalView, cameraPosition, cameraViewMatrix,
+  mx_noise_float, mx_fractal_noise_float, mx_worley_noise_float, pass, screenUV, fog, Discard, screenCoordinate, vertexColor, color, positionViewDirection } = T;
+
+const Q = new URLSearchParams(location.search);
+const quality = Q.get('q') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'high');
+const QS = { low:{grass:.45,shadow:1024,dpr:1,samples:0}, mid:{grass:.7,shadow:2048,dpr:1.25,samples:4}, high:{grass:1,shadow:4096,dpr:1.5,samples:4} }[quality];
+
+/* ---------- random + terrain ---------- */
+let seed = 7;
+const R = (a=1,b)=>{ seed=(seed*16807)%2147483647; const r=(seed-1)/2147483646; return b===undefined? r*a : a+r*(b-a); };
+const pick = a => a[Math.floor(R(a.length))];
+const lerp = THREE.MathUtils.lerp, sstep = THREE.MathUtils.smoothstep, clampN = THREE.MathUtils.clamp;
+const h2 = (x,y)=>{ const n=Math.sin(x*127.1+y*311.7)*43758.5453; return n-Math.floor(n); };
+const vn = (x,y)=>{ const i=Math.floor(x),j=Math.floor(y); let f=x-i,g=y-j; f=f*f*(3-2*f); g=g*g*(3-2*g);
+  return lerp(lerp(h2(i,j),h2(i+1,j),f),lerp(h2(i,j+1),h2(i+1,j+1),f),g); };
+const fbm = (x,y,o=4)=>{ let s=0,a=.5; for(let i=0;i<o;i++){ s+=a*vn(x,y); x=x*2.03+17; y=y*2.03+5; a*=.5; } return s; };
+const pathX = z => Math.sin(z*.038)*13*sstep(Math.abs(z),4,34);
+const CLEAR = [[0,2,8],[-19,-30,9],[24,-40,14],[6,-66,12],[-26,-92,11],[4,-84,19],[-14,-60,8]];
+const PUDDLE = { x:26, z:-41, r:10 };
+const openness = (x,z)=>{ // 1 = ดงหญ้า, 0 = ทางเดิน/ลาน
+  let m = sstep(Math.abs(x-pathX(z)) + (vn(x*.3,z*.3)-.5)*3, 2.6, 7.5);
+  for(const [cx,cz,r] of CLEAR) m *= sstep(Math.hypot(x-cx,z-cz)+(vn(x*.25,z*.25)-.5)*4, r*.72, r*1.25);
+  return m;
+};
+const HEIGHT = (x,z)=>{
+  let h = (fbm(x*.021+3,z*.021)-.5)*15 + (fbm(x*.1,z*.1+9,3)-.5)*2.6;
+  h += openness(x,z)*.9;
+  const d = Math.hypot(x-PUDDLE.x,z-PUDDLE.z);
+  return lerp(PUDDLE.floor??-3, h, sstep(d,PUDDLE.r*.35,PUDDLE.r*1.5));
+};
+PUDDLE.floor = (()=>{ let m=1e9; for(let a=0;a<6.28;a+=.3) m=Math.min(m,(fbm((PUDDLE.x+Math.cos(a)*13)*.021+3,(PUDDLE.z+Math.sin(a)*13)*.021)-.5)*15); return m-2.4; })();
+PUDDLE.y = PUDDLE.floor+1.5;
+const NORMAL = (x,z,o=new THREE.Vector3())=>{ const e=.6; return o.set(HEIGHT(x-e,z)-HEIGHT(x+e,z),2*e,HEIGHT(x,z-e)-HEIGHT(x,z+e)).normalize(); };
+
+/* ---------- renderer ---------- */
+const renderer = new THREE.WebGPURenderer({ antialias:QS.samples>0, forceWebGL:Q.has('webgl'), powerPreference:'high-performance' });
+await renderer.init();
+let dpr = Math.min(devicePixelRatio, QS.dpr);
+renderer.setPixelRatio(dpr); renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.AgXToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(46, innerWidth/innerHeight, .25, 900);
+
+/* ---------- แสงและบรรยากาศ: ทุกค่าขับด้วย preset ---------- */
+const C = h => new THREE.Color(h);
+const PRE = {
+  day:  { sun:new THREE.Vector3(-.40,.56,-.80).normalize(), sunC:C('#ffd49a'), sunI:8.6, top:C('#5d9fd0'), hor:C('#ffe2ac'), glow:C('#ffc46a'), gnd:C('#37461a'), fog:C('#e9c98a'), fogD:.0040, trans:C('#c9e23a'), transI:1.55, env:.62, exp:1.12, night:0 },
+  night:{ sun:new THREE.Vector3(.38,.62,-.68).normalize(), sunC:C('#8fb6ff'), sunI:3.4, top:C('#0a1734'), hor:C('#27477a'), glow:C('#8fb4ee'), gnd:C('#0a1420'), fog:C('#1b3557'), fogD:.0085, trans:C('#4f9a9a'), transI:.34, env:1.25, exp:1.7, night:1 },
+};
+const U = {}; for(const [k,v] of Object.entries(PRE.day)) U[k] = uniform(v.clone? v.clone(): v);
+const uPlayer = uniform(new THREE.Vector3()), uCam = uniform(new THREE.Vector3());
+const applyPreset = t => { for(const k in U){ const a=PRE.day[k], b=PRE.night[k]; if(a.isColor) U[k].value.copy(a).lerp(b,t); else if(a.isVector3) U[k].value.copy(a).lerp(b,t).normalize(); else U[k].value=lerp(a,b,t); } };
+
+const skyNode = Fn(()=>{
+  const d = normalize(positionWorld.sub(cameraPosition)).toVar();
+  const up = clamp(d.y,0,1);
+  const s = max(dot(d,U.sun),0);
+  let c = mix(U.hor, U.top, pow(up,.55));
+  const cl = smoothstep(.05,.55, mx_fractal_noise_float(vec3(d.xz.div(d.y.add(.22)).mul(1.1), 3.),4)).mul(smoothstep(.02,.3,d.y));
+  c = mix(c, mix(U.hor,vec3(1),.45).mul(mix(1.,.22,U.night)), cl.mul(.55));
+  c = c.add(U.glow.mul(pow(s,6.).mul(.55).add(pow(s,90.).mul(2.2)).add(smoothstep(.9994,.9998,s).mul(mix(30.,9.,U.night)))));
+  const star = smoothstep(.985,1.,mx_noise_float(d.mul(150.)).mul(.5).add(.72)).mul(U.night).mul(up);
+  return c.add(star.mul(1.4));
+});
+const skyMat = new THREE.MeshBasicNodeMaterial({ side:THREE.BackSide, fog:false, depthWrite:false });
+skyMat.colorNode = skyNode();
+const sky = new THREE.Mesh(new THREE.SphereGeometry(600,48,32), skyMat); sky.frustumCulled=false; scene.add(sky);
+
+// environment map: ท้องฟ้าเดียวกัน + เงาใบหญ้ารอบตัว เพื่อให้กระดองแมลงสะท้อนเหมือนอยู่ในพงหญ้า
+const envScene = new THREE.Scene();
+const envMat = new THREE.MeshBasicNodeMaterial({ side:THREE.BackSide, fog:false });
+envMat.colorNode = Fn(()=>{
+  const d = normalize(positionWorld).toVar();
+  const az = T.atan(d.z,d.x);
+  const blades = smoothstep(-.12,.12, sin(az.mul(34.)).mul(.32).add(sin(az.mul(13.)).mul(.2)).add(.18).sub(d.y));
+  const g = mix(U.gnd.mul(.6), U.trans.mul(.42).mul(U.transI), smoothstep(-.1,.5,d.y).mul(max(dot(d,U.sun),0).add(.25)));
+  return mix(skyNode(), g, blades);
+})();
+envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50,48,32), envMat));
+const pmrem = new THREE.PMREMGenerator(renderer), ENV = [];
+for(const t of [0,1]){ applyPreset(t); ENV.push(pmrem.fromScene(envScene,.01,.1,100).texture); }
+applyPreset(0); scene.environment = ENV[0];
+
+const fogAmt = Fn(()=>{ const d=length(positionWorld.sub(cameraPosition)); const low=exp(max(positionWorld.y.sub(4.),0).mul(-.012)); return float(1).sub(exp(max(d.sub(7.),0).mul(U.fogD).mul(low).negate())); })();
+const fogCol = Fn(()=>{ const s=max(dot(normalize(positionWorld.sub(cameraPosition)),U.sun),0); return U.fog.mul(.52).add(U.glow.mul(pow(s,5.)).mul(.55)); })();
+scene.fogNode = fog(fogCol, fogAmt);
+
+const sun = new THREE.DirectionalLight('#fff',7); sun.castShadow = true;
+sun.shadow.mapSize.set(QS.shadow,QS.shadow); Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:1,far:260});
+sun.shadow.bias=-.0006; sun.shadow.normalBias=.09; sun.shadow.radius=2.2; scene.add(sun,sun.target);
+const lamp = new THREE.PointLight('#ffb84a',0,26,1.6); scene.add(lamp); // ตะเกียงหิ่งห้อยของตัวเอกตอนกลางคืน
+
+/* ---------- helper สำหรับวัสดุ ---------- */
+const lookDir = normalize(positionWorld.sub(cameraPosition));
+const backlit = p => pow(max(dot(lookDir,U.sun),0),p);     // แสงทะลุเมื่อมองย้อนแสง
+const std = o => new THREE.MeshStandardNodeMaterial(o), phy = o => new THREE.MeshPhysicalNodeMaterial(o);
+const shadowed = (m,c=true,r=true)=>{ m.castShadow=c; m.receiveShadow=r; return m; };
+// พืชที่บังกล้องหรือบังตัวเอก จะค่อยๆ จางด้วย dither (ไม่ต้องเรียงลำดับความโปร่งใส)
+const nearFade = Fn(()=>{
+  const v=positionWorld.sub(uCam), d=length(positionWorld.sub(cameraPosition)), axis=uPlayer.add(vec3(0,1.1,0)).sub(uCam), L=length(axis), a=axis.div(L), t=dot(v,a), rad=length(v.sub(a.mul(t)));
+  const n=hash(screenCoordinate.x.floor().add(screenCoordinate.y.floor().mul(913.)));
+  const corridor=smoothstep(mix(.7,1.35,t.div(L)),mix(1.5,2.7,t.div(L)),rad).max(smoothstep(L.sub(1.3),L.sub(.2),t)).max(smoothstep(.2,-.2,t));
+  Discard(min(smoothstep(1.4,4.2,d),corridor).lessThan(n.mul(.97).add(.015)));
+  return float(1); });
+const wind = (k)=>{ // k: น้ำหนักตามความสูง
+  const p=positionLocal; const g=mx_noise_float(vec3(p.x.mul(.035).add(time.mul(.32)),p.z.mul(.035),time.mul(.16)));
+  const s=sin(time.mul(1.9).add(p.x.mul(.35)).add(p.z.mul(.28)));
+  return vec3(g.mul(2.7).add(s.mul(.26)),0,g.mul(1.5).add(s.mul(.18))).mul(k);
+};
+
+/* ---------- พื้นดิน ---------- */
+function soilTextures(){
+  const N=512, H=new Float32Array(N*N);
+  const pv=(x,y,p,s)=>{ const i=Math.floor(x),j=Math.floor(y); let f=x-i,g=y-j; f=f*f*(3-2*f);g=g*g*(3-2*g); const q=(a,b)=>h2(((a%p)+p)%p+s,((b%p)+p)%p+s*3); return lerp(lerp(q(i,j),q(i+1,j),f),lerp(q(i,j+1),q(i+1,j+1),f),g); };
+  const cell=(x,y,p,s)=>{ const i=Math.floor(x),j=Math.floor(y); let m=9; for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){ const u=((i+a)%p+p)%p,v=((j+b)%p+p)%p; m=Math.min(m,Math.hypot(i+a+h2(u+s,v)-x,j+b+h2(u,v+s)-y)); } return m; };
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){ const u=x/N,v=y/N; let h=0,a=.5; for(let o=0,p=6;o<5;o++,p*=2,a*=.55) h+=a*pv(u*p,v*p,p,o*11);
+    h+=Math.max(0,.42-cell(u*26,v*26,26,5))*.75+Math.max(0,.4-cell(u*60,v*60,60,9))*.4; H[y*N+x]=h; }
+  const n=new Uint8Array(N*N*4), c=new Uint8Array(N*N*4), at=(x,y)=>H[((y+N)%N)*N+((x+N)%N)];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){ const i=(y*N+x)*4; const v=new THREE.Vector3((at(x-1,y)-at(x+1,y))*7,(at(x,y-1)-at(x,y+1))*7,1).normalize();
+    n[i]=v.x*127+128;n[i+1]=v.y*127+128;n[i+2]=v.z*127+128;n[i+3]=255; const g=clampN(at(x,y)*190,0,255); c[i]=c[i+1]=c[i+2]=g;c[i+3]=255; }
+  return [n,c].map(d=>{ const t=new THREE.DataTexture(d,N,N); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.generateMipmaps=true; t.minFilter=THREE.LinearMipmapLinearFilter; t.magFilter=THREE.LinearFilter; t.anisotropy=8; t.needsUpdate=true; return t; });
+}
+const [soilN,soilH] = soilTextures();
+{
+  const g=new THREE.PlaneGeometry(420,420,420,420).rotateX(-Math.PI/2), p=g.attributes.position, m=new Float32Array(p.count);
+  for(let i=0;i<p.count;i++){ const x=p.getX(i), z=p.getZ(i)-60; p.setXYZ(i,x,HEIGHT(x,z),z); m[i]=openness(x,z); }
+  g.setAttribute('grassy',new THREE.BufferAttribute(m,1)); g.computeVertexNormals();
+  const mat=std({ roughness:.94, normalMap:soilN, normalScale:new THREE.Vector2(1.25,1.25) });
+  const w=positionWorld.xz, hgt=T.texture(soilH,w.mul(.11)).r.mul(.6).add(T.texture(soilH,w.mul(.37).add(.3)).r.mul(.4)); soilN.repeat.set(52,52);
+  const big=mx_fractal_noise_float(vec3(w.mul(.05),1.),3).mul(.5).add(.5), gr=T.attribute('grassy','float');
+  const soil=mix(color('#3a2413'),color('#a87a46'),hgt.mul(.9).add(big.mul(.35)).sub(.1));
+  const moss=mix(color('#27370c'),color('#6d8a24'),hgt);
+  const wet=smoothstep(PUDDLE.r*1.45,PUDDLE.r*.95,length(w.sub(vec2(PUDDLE.x,PUDDLE.z))));
+  mat.colorNode=mix(soil,moss,smoothstep(.42,.78,big.mul(.6).add(gr.mul(.42)).add(hgt.mul(.2)))).mul(mix(1.,.6,gr)).mul(mix(1.,.45,wet));
+  mat.roughnessNode=mix(float(.94),float(.28),wet);
+  scene.add(shadowed(new THREE.Mesh(g,mat),false));
+}
+
+/* ---------- instancing helper ---------- */
+const M=new THREE.Matrix4(), QT=new THREE.Quaternion(), E=new THREE.Euler(), P=new THREE.Vector3(), S=new THREE.Vector3(), UP=new THREE.Vector3(0,1,0);
+const compose=(x,y,z,rx,ry,rz,sx,sy=sx,sz=sx)=>M.compose(P.set(x,y,z),QT.setFromEuler(E.set(rx,ry,rz,'YXZ')),S.set(sx,sy,sz));
+function inst(geo,mat,list,cast=true,recv=true){ const m=new THREE.InstancedMesh(geo,mat,list.length); list.forEach((a,i)=>m.setMatrixAt(i,a)); m.computeBoundingSphere(); scene.add(shadowed(m,cast,recv)); return m; }
+function chunked(geoN,geoF,mat,list,size,cast,farD=62){ // แบ่งช่องเพื่อ frustum culling + LOD
+  const cells=new Map(); for(const a of list){ const k=Math.floor(a.elements[12]/size)+','+Math.floor(a.elements[14]/size); (cells.get(k)||cells.set(k,[]).get(k)).push(a); }
+  for(const L of cells.values()){ const n=inst(geoN,mat,L,cast), f=inst(geoF,mat,L,false); const c=n.boundingSphere.center.clone(); n.boundingSphere.radius+=4; f.boundingSphere.radius+=4;
+    LOD.push(()=>{ const d=Math.hypot(c.x-camera.position.x,c.z-camera.position.z); n.visible=d<farD; f.visible=!n.visible; }); }
+}
+const LOD=[];
+
+/* ---------- หญ้า ---------- */
+function bladeGeo(seg,fold){
+  const pos=[],uvs=[],idx=[],cols=fold?3:2;
+  for(let i=0;i<=seg;i++){ const t=i/seg, w=.030*Math.pow(1-t,.62)*(1+.35*Math.sin(t*2.6)), z=.34*t*t+.08*t*t*t, y=t*(1-.10*t*t);
+    for(let c=0;c<cols;c++){ const u=c/(cols-1); pos.push((u-.5)*2*w,y,z-(fold&&c===1?w*.55:0)); uvs.push(u,t); } }
+  for(let i=0;i<seg;i++)for(let c=0;c<cols-1;c++){ const a=i*cols+c,b=a+1,d=a+cols,e=d+1; idx.push(a,b,d,b,e,d); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const upView = cameraViewMatrix.mul(vec4(0,1,0,0)).xyz;
+function grassMat(tall){
+  const m=std({ side:THREE.DoubleSide, roughness:.5 });
+  const t=uv().y, r=varying(hash(instanceIndex)), r2=varying(hash(instanceIndex.add(7919)));
+  m.positionNode=Fn(()=>{
+    const p=positionLocal.toVar(), k=t.mul(t);
+    p.addAssign(wind(k.mul(tall?1:.12)));
+    if(tall) for(const [c,rad,f] of [[uPlayer,3.4,2.6],[uCam,4.6,3.6]]){ const d=p.xz.sub(c.xz), l=length(d).max(.05), a=smoothstep(rad,.3,l).mul(smoothstep(12.,5.,c.y.sub(p.y))).mul(k.mul(.7).add(t.mul(.3))).mul(f); p.x.addAssign(d.x.div(l).mul(a)); p.z.addAssign(d.y.div(l).mul(a)); p.y.subAssign(a.mul(.45)); }
+    return p; })();
+  const rib=smoothstep(.0,.12,abs(uv().x.sub(.5))), vein=sin(uv().x.mul(48.)).mul(.06).add(1.);
+  const green=mix(mix(color('#24420e'),color('#4f8518'),smoothstep(0.,.55,t)),mix(color('#86b02a'),color('#b7c548'),r2),smoothstep(.45,1.,t));
+  const dry=mix(color('#6b4d1d'),color('#d8b768'),t);
+  m.colorNode=mix(green.mul(mix(.75,1.2,r)),dry,smoothstep(.93,.95,r).max(smoothstep(.965,1.,t).mul(r2))).mul(vein).mul(mix(1.25,1.,rib)).mul(tall?mix(.22,1.,smoothstep(0.,.5,t)):1);
+  m.opacityNode=nearFade();
+  m.normalNode=normalize(mix(normalView,upView,.42));
+  m.emissiveNode=mix(U.trans,color('#e9c862'),smoothstep(.93,.95,r)).mul(U.transI).mul(backlit(2.2)).mul(smoothstep(.08,.85,t)).mul(mix(.35,1.,r2)).mul(rib.mul(.45).add(.55)).mul(vein).mul(.62);
+  return m;
+}
+{
+  const list=[], tries=Math.round(112000*QS.grass);
+  for(let i=0;i<tries;i++){ const x=R(-135,135), z=R(-190,62); const o=openness(x,z); if(R()>o*(.55+.6*vn(x*.12,z*.12))) continue;
+    const far=Math.hypot(x,z+40); if(far>95&&R()<.45) continue;
+    const h=(6.5+9.5*Math.pow(R(),1.3))*lerp(.42,1,o)*(.75+.6*vn(x*.045+9,z*.045))*lerp(.34,1,z>2||z<-84?1:sstep(Math.abs(x-.5+z*.04),3.5,9.5)), w=(4+h*.65)*R(.75,1.35); // แนวสายตาเปิดจากจุดเริ่มไปหาแมว
+    list.push(compose(x,HEIGHT(x,z)-.15,z,R(-.16,.28),R(6.283),R(-.18,.18),w,h,w).clone()); }
+  chunked(bladeGeo(7,true),bladeGeo(3,false),grassMat(true),list,24,true);
+  // หญ้าอ่อนและมอสปูพื้น
+  const low=[]; for(let i=0;i<52000*QS.grass;i++){ const x=R(-70,70), z=R(-125,28), o=openness(x,z), n=vn(x*.22+40,z*.22); if(n<.5-.2*o||R()>.9) continue; if(Math.hypot(x-PUDDLE.x,z-PUDDLE.z)<PUDDLE.r*1.02) continue;
+    const edge=Math.abs(x-pathX(z)); if(edge<1.4) continue; const h=R(.35,1.5)*(.5+n); low.push(compose(x,HEIGHT(x,z)-.04,z,R(-.5,.5),R(6.283),R(-.4,.4),h*1.9,h,h*1.9).clone()); }
+  chunked(bladeGeo(3,false),bladeGeo(2,false),grassMat(false),low,24,false,40);
+  window.__stat={grass:list.length,low:low.length};
+}
+
+/* ---------- geometry helper: ชิ้นส่วนลงสีแล้วรวม ---------- */
+function part(g,col,{p=[0,0,0],r=[0,0,0],s=[1,1,1]}={}){
+  g=g.index?g.toNonIndexed():g.clone(); if(typeof s==='number') s=[s,s,s];
+  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...p),new THREE.Quaternion().setFromEuler(new THREE.Euler(...r,'YXZ')),new THREE.Vector3(...s)));
+  const c=new THREE.Color(col), n=g.attributes.position.count, a=new Float32Array(n*3); for(let i=0;i<n;i++){ a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b; }
+  g.setAttribute('color',new THREE.BufferAttribute(a,3)); for(const k of Object.keys(g.attributes)) if(!['position','normal','uv','color'].includes(k)) g.deleteAttribute(k); return g;
+}
+const ball=(a=24,b=16)=>new THREE.SphereGeometry(1,a,b);
+function limb(points,r0,r1,seg=6,rad=6){ // ท่อเรียวตามเส้นโค้ง
+  const c=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)),false,'centripetal'), g=new THREE.TubeGeometry(c,seg*(points.length-1),1,rad,false), p=g.attributes.position, n=seg*(points.length-1), o=new THREE.Vector3(), v=new THREE.Vector3();
+  for(let i=0;i<p.count;i++){ const t=Math.floor(i/(rad+1))/n; c.getPointAt(Math.min(t,1),o); v.fromBufferAttribute(p,i).sub(o).multiplyScalar(lerp(r0,r1,t)).add(o); p.setXYZ(i,v.x,v.y,v.z); }
+  g.computeVertexNormals(); return g;
+}
+const chitin=(o={})=>{ const m=phy({ roughness:.32, clearcoat:1, clearcoatRoughness:.12, envMapIntensity:1.3, ...o }); m.colorNode=vertexColor(); return m; };
+
+/* ---------- ของตกแต่ง ---------- */
+const spots=(n,f,range=[-60,60,-120,24])=>{ const L=[]; let guard=0; while(L.length<n&&guard++<n*60){ const x=R(range[0],range[1]), z=R(range[2],range[3]); const e=Math.abs(x-pathX(z)), o=openness(x,z), w=Math.hypot(x-PUDDLE.x,z-PUDDLE.z); if(f(e,o,w,x,z)) L.push([x,z]); } return L; };
+const ROCKS=[];
+{ // กรวดและก้อนหิน
+  const rock=k=>{ let g=new THREE.IcosahedronGeometry(1,k); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g=mergeVertices(g,1e-4); const p=g.attributes.position; for(let i=0;i<p.count;i++){ P.fromBufferAttribute(p,i); const n=.72+.5*fbm(P.x*1.3+5,P.y*1.3+P.z*1.7+5,3); p.setXYZ(i,P.x*n,P.y*n*.72,P.z*n); } g.computeVertexNormals(); return g; };
+  const m=std({roughness:.82}); const r=varying(hash(instanceIndex)), n=mx_fractal_noise_float(positionWorld.mul(1.8),3).mul(.5).add(.5);
+  m.colorNode=mix(mix(color('#5d5348'),color('#b9a68a'),r),mix(color('#8f7f6b'),color('#4a4a3c'),r),n).mul(mix(.55,1.15,n)); const fine=mx_noise_float(positionWorld.mul(9.)); m.opacityNode=nearFade(); m.colorNode=m.colorNode.mul(fine.mul(.16).add(1.)); m.roughnessNode=mix(.9,.55,n);
+  const L=[]; for(const [x,z] of spots(1500,(e,o,w)=>e>.3&&o<.75&&w>7)){ const s=.07+.42*Math.pow(R(),4); L.push(compose(x,HEIGHT(x,z)+s*.18,z,R(6),R(6),R(6),s*R(.8,1.3),s,s*R(.8,1.3)).clone()); }
+  inst(rock(1),m,L.splice(0),false); // กรวดเล็ก: โมเดลหยาบ ไม่ทอดเงา
+  for(const [x,z] of spots(46,(e,o,w)=>e>4.4&&e<14&&w>12)){ const s=R(.9,2.7); L.push(compose(x,HEIGHT(x,z)+s*.12,z,R(.4),R(6),R(.4),s*R(.8,1.4),s,s).clone()); ROCKS.push([x,z,s*1.05]); }
+  for(let i=0;i<26;i++){ const a=i/26*6.283+R(.2), d=PUDDLE.r*R(1,1.16), x=PUDDLE.x+Math.cos(a)*d, z=PUDDLE.z+Math.sin(a)*d, s=R(.35,1.5); L.push(compose(x,HEIGHT(x,z)+s*.2,z,R(.5),R(6),R(.5),s*1.2,s,s).clone()); }
+  inst(rock(5),m,L);
+}
+function leafGeo(len,wid,seg,shape,curl,fold){ const g=new THREE.PlaneGeometry(1,1,6,seg), p=g.attributes.position, u=g.attributes.uv; for(let i=0;i<p.count;i++){ const s=u.getX(i)*2-1,t=u.getY(i),w=shape(t)*wid; p.setXYZ(i,s*w,curl(t,s)+Math.abs(s)*w*fold,t*len); } g.computeVertexNormals(); return g; }
+{ // ใบมะม่วงแห้ง
+  const g=leafGeo(13,2.1,20,t=>Math.pow(Math.sin(Math.PI*Math.pow(t,.85)),.75)+.02,(t,s)=>1.7*Math.pow(t-.45,2)*4+.25*Math.sin(t*9)*s,.32);
+  const m=std({side:THREE.DoubleSide,roughness:.62}); const r=varying(hash(instanceIndex)), u=uv().x.sub(.5).abs(), v=smoothstep(.75,1.,sin(uv().y.mul(62.).sub(u.mul(26.))));
+  const n=mx_fractal_noise_float(vec3(uv().mul(5.),r.mul(30.)),3).mul(.5).add(.5);
+  m.colorNode=mix(mix(color('#6a3413'),color('#c07b2c'),n),color('#8e9a36'),smoothstep(.72,.8,r).mul(.8)).mul(mix(1.,.7,v)).mul(mix(1.7,1.,smoothstep(0.,.03,u)));
+  m.opacityNode=nearFade(); m.emissiveNode=mix(color('#ff8a2a'),color('#d6e04a'),smoothstep(.72,.8,r)).mul(U.sunC).mul(U.sunI).mul(backlit(2.)).mul(mix(.06,.02,v)).mul(n.add(.3));
+  inst(g,m,spots(64,(e,o,w)=>e>3.4&&w>9).map(([x,z])=>compose(x,HEIGHT(x,z)+.5,z,R(-.22,.1),R(6.283),R(-.45,.45),R(.55,1.05)).clone()));
+}
+{ // ดอกลีลาวดีร่วง: ลายเซ็นของสวนไทย
+  const pet=leafGeo(3.3,1.25,14,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.93+.03,.62)),.8),(t,s)=>.55+1.05*t*(1-.62*t)-.32*s*t*(1-t*.3)*1.3,.10); const five=[]; for(let i=0;i<5;i++) five.push(pet.clone().rotateZ(.16).rotateY(i*Math.PI*.4)); const g=mergeGeometries(five);
+  const m=std({side:THREE.DoubleSide,roughness:.42}); const t=uv().y, edge=uv().x, r=varying(hash(instanceIndex));
+  const blush=color('#f2a3ae').mul(1); const base=mix(color('#f59a07'),mix(color('#ffd45a'),color('#fff8ea'),smoothstep(.22,.55,t)),smoothstep(.02,.3,t));
+  m.colorNode=mix(base,blush,smoothstep(.6,1.,edge).mul(smoothstep(.3,.9,t)).mul(r.mul(.75))); m.opacityNode=nearFade(); m.emissiveNode=mix(color('#ff9c10'),color('#ffe9c4'),smoothstep(.1,.55,t)).mul(U.sunC).mul(U.sunI).mul(backlit(1.6)).mul(.045);
+  m.normalNode=normalize(mix(normalView,upView,.25));
+  const L=[[-4.6,-5.2,.1,.3],[5.4,-14.5,.32,2],[-7.5,-19,-.5,4],[-14,-31,.1,1],[9,-58,.2,2.2]].map(([x,z,t,y])=>compose(x,HEIGHT(x,z)+.15,z,t,y,.1,1).clone());
+  for(const [x,z] of spots(40,(e,o,w)=>e>3.5&&w>11)) L.push(compose(x,HEIGHT(x,z)+.2,z,R(-.4,.4),R(6.28),R(-.4,.4),R(.8,1.1)).clone()); inst(g,m,L);
+}
+const FLOWERS=[];
+{ // ตีนตุ๊กแก (Tridax) ดอกขาวไส้เหลือง
+  const G=[],white='#fff6e2'; const pet=leafGeo(1.5,.62,8,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.86+.05,.8)),.55),(t,s)=>.16*Math.sin(t*2.6)-.10*Math.cos(s*7)*t*t,.05);
+  for(let i=0;i<7;i++) G.push(part(pet.clone().translate(0,0,.42).rotateY(i*Math.PI*2/7),white,{p:[0,.1,0]}));
+  for(let i=0;i<90;i++){ const a=i*2.39996,q=Math.sqrt(i/90),x=Math.cos(a)*q*.66,z=Math.sin(a)*q*.66; G.push(part(new THREE.SphereGeometry(.072,6,5),i%3?'#f3a90c':'#ffd23a',{p:[x,.36-.26*q*q,z],s:[1,1.7,1]})); }
+  G.push(part(ball(14,8),'#4a6a1c',{p:[0,-.12,0],s:[.62,.42,.62]})); const head=mergeGeometries(G);
+  const hm=std({side:THREE.DoubleSide,roughness:.55}); hm.opacityNode=nearFade(); hm.colorNode=vertexColor(); hm.emissiveNode=vertexColor().mul(U.sunC).mul(U.sunI).mul(backlit(1.5)).mul(.05);
+  const sm=std({roughness:.7}); sm.opacityNode=nearFade(); sm.colorNode=mix(color('#5b3d1f'),color('#6f8f2c'),uv().x); sm.emissiveNode=U.trans.mul(U.transI).mul(backlit(2.)).mul(.12);
+  const near=[[-6.8,-9.5],[-8.4,-11.6],[7.2,-10.2],[8.6,-12.4],[-13.5,-24],[11,-31]];
+  for(const [x,z] of [...near,...spots(44,(e,o,w)=>e>4.2&&e<26&&w>13)]){ const h=R(9,16.5),bx=R(-2.2,2.2),bz=R(-2.2,2.2),y=HEIGHT(x,z); const st=new THREE.Mesh(limb([[0,0,0],[bx*.15,h*.4,bz*.1],[bx*.7,h*.8,bz*.7],[bx,h,bz]],.15,.085,5,6),sm); st.position.set(x,y,z);
+    const hd=new THREE.Mesh(head,hm); hd.position.set(bx,h,bz); hd.rotation.set(R(-.1,.55),R(6.28),R(-.3,.3)); hd.scale.setScalar(R(.95,1.45)); st.add(hd); shadowed(st); shadowed(hd); scene.add(st); FLOWERS.push([x+bx,y+h,z+bz,hd]); }
+}
+const MIMOSA=[]; let mimMesh;
+{ // ไมยราบ: พู่ชมพู + ใบหุบเมื่อเดินผ่าน
+  const pos=[],uvs=[]; for(let i=0;i<520;i++){ const y=1-2*(i+.5)/520,a=i*2.39996,q=Math.sqrt(1-y*y),d=new THREE.Vector3(Math.cos(a)*q,y,Math.sin(a)*q),s=new THREE.Vector3(R(-1,1),R(-1,1),R(-1,1)).cross(d).normalize().multiplyScalar(.017),l=R(.82,1.08); pos.push(d.x*.2-s.x,d.y*.2-s.y,d.z*.2-s.z,d.x*.2+s.x,d.y*.2+s.y,d.z*.2+s.z,d.x*l,d.y*l,d.z*l); uvs.push(0,0,1,0,.5,1); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); g.setAttribute('normal',new THREE.Float32BufferAttribute(pos,3));
+  const m=std({side:THREE.DoubleSide,roughness:.6}); const c=mix(color('#a1286e'),mix(color('#ee86c4'),color('#fff0d8'),smoothstep(.82,1.,uv().y)),uv().y); m.opacityNode=nearFade(); m.colorNode=c; m.emissiveNode=c.mul(U.sunC).mul(U.sunI).mul(backlit(1.4).mul(.16).add(.012));
+  const sm=std({roughness:.7}); sm.opacityNode=nearFade(); sm.colorNode=mix(color('#5a2a20'),color('#8a5a34'),uv().x); const L=[];
+  for(const [x,z] of [[9.6,-5.6],[-5.9,-14.5],[-6.6,-15.6],[6.9,-22],[-24,-26],[-12,-36],[15,-52],...spots(26,(e,o,w)=>e>4&&e<18&&w>13)]){ const y=HEIGHT(x,z),h=R(4.5,9),bx=R(-1.6,1.6),bz=R(-1.6,1.6); const st=new THREE.Mesh(limb([[0,0,0],[bx*.6,h*.5,bz*.2],[bx,h,bz]],.13,.07,6,6),sm); st.position.set(x,y,z); shadowed(st); scene.add(st); L.push(compose(x+bx,y+h,z+bz,R(6),R(6),R(6),R(1.05,1.6)).clone());
+    for(let k=0;k<4;k++) MIMOSA.push({x:x+R(-1,1),z:z+R(-1,1),yaw:k*1.57+R(-.4,.4),fold:0,last:-1}); }
+  inst(g,m,L,true);
+  // ใบย่อย: 2 ข้าง x 13 คู่ ต่อก้าน
+  const lf=leafGeo(.62,.13,4,t=>Math.pow(Math.sin(Math.PI*(t*.9+.05)),.5),()=>0,.06), lm=std({side:THREE.DoubleSide,roughness:.6}); lm.opacityNode=nearFade(); lm.colorNode=mix(color('#2f5a12'),color('#7fa62c'),uv().y); lm.emissiveNode=U.trans.mul(U.transI).mul(backlit(2.)).mul(.28);
+  mimMesh=new THREE.InstancedMesh(lf,lm,MIMOSA.length*26); mimMesh.frustumCulled=false; scene.add(shadowed(mimMesh));
+  const rg=mergeGeometries(MIMOSA.map(o=>{ o.y=HEIGHT(o.x,o.z); return limb([[0,0,0],[0,1.0,.9],[0,1.35,2.2],[0,1.2,3.5]],.05,.025,4,5).rotateY(o.yaw).translate(o.x,o.y,o.z); })); scene.add(shadowed(new THREE.Mesh(rg,sm)));
+}
+const mA=new THREE.Matrix4(), mB=new THREE.Matrix4();
+function updateMimosa(px,pz,py,dt){ let dirty=false; for(let i=0;i<MIMOSA.length;i++){ const o=MIMOSA[i], near=Math.hypot(o.x+Math.sin(o.yaw)*2-px,o.z+Math.cos(o.yaw)*2-pz)<3.1&&py<o.y+5; o.fold=clampN(o.fold+(near?3.2:-.22)*dt,0,1); if(Math.abs(o.fold-o.last)<.004) continue; o.last=o.fold; dirty=true;
+    mA.makeRotationY(o.yaw).setPosition(o.x,o.y,o.z); for(let k=0;k<26;k++){ const t=(k>>1)/12, side=k&1?1:-1, z=1.2+t*2.3, y=1.05+.32*Math.sin(t*2.2+.4), f=clampN(o.fold*1.6-(1-t)*.6,0,1); mB.compose(P.set(0,y,z),QT.setFromEuler(E.set(-f*1.15,side*lerp(1.38,.42,f),0,'YXZ')),S.setScalar(1.35-.5*Math.abs(t-.45))); mimMesh.setMatrixAt(i*26+k,mB.premultiply(mA)); } }
+  if(dirty) mimMesh.instanceMatrix.needsUpdate=true; }
+{ // เห็ด
+  const cap=new THREE.LatheGeometry([[0,1.05],[.18,1.0],[.45,.86],[.8,.55],[1.05,.18],[1.1,0],[1.02,-.06],[.6,.06],[.14,.12]].map(a=>new THREE.Vector2(...a)),40), stem=new THREE.LatheGeometry([[.24,-2.9],[.17,-2.2],[.13,-1.2],[.13,-.2],[.17,.14]].map(a=>new THREE.Vector2(...a)),18);
+  const m=phy({roughness:.4,clearcoat:.35,clearcoatRoughness:.4,side:THREE.DoubleSide}), y=positionGeometry.y, a=T.atan(positionGeometry.z,positionGeometry.x), q=length(positionGeometry.xz);
+  m.opacityNode=nearFade(); const under=smoothstep(.0,.08,y.sub(float(.02))); const wart=smoothstep(.62,.7,mx_noise_float(positionGeometry.mul(5.5)).mul(.5).add(.5)).mul(smoothstep(.15,.5,y));
+  const topc=mix(mix(color('#e07a35'),color('#7d2f14'),smoothstep(.2,1.,y)),color('#fff2d5'),wart); const gill=mix(color('#e9cfa2'),color('#a97a4a'),sin(a.mul(70.)).mul(.5).add(.5));
+  m.colorNode=mix(mix(color('#e6dcc0'),gill,smoothstep(.2,.3,q)),topc,smoothstep(.1,.2,y).max(smoothstep(1.0,1.08,q))); m.emissiveNode=color('#ff9a4a').mul(U.sunC).mul(U.sunI).mul(backlit(1.4)).mul(.012).mul(under.oneMinus().mul(2.).add(1.));
+  const g=mergeGeometries([cap,stem]); const L=[]; const put=(x,z,s,h)=>L.push(compose(x,HEIGHT(x,z)+2.75*s*h,z,R(-.12,.12),R(6),R(-.14,.14),s,s*h,s).clone());
+  for(const [cx,cz,s] of [[-7.8,-4.4,1.5],[8.4,-20,2.3],[-21,-36,3.1],[-10.5,-58,2.6],[13,-76,3.4],[-34,-88,3]]) for(const [dx,dz,k,h] of [[0,0,1,1.25],[1.7,.9,.62,1.0],[-1.3,1.3,.44,.9],[.8,-1.5,.35,.8]]) put(cx+dx*s,cz+dz*s,s*k,h);
+  inst(g,m,L);
+}
+{ // กิ่งไม้
+  const m=std({roughness:.9}); const n=mx_fractal_noise_float(positionWorld.mul(vec3(1.4,1.4,1.4)),3).mul(.5).add(.5); m.opacityNode=nearFade(); m.colorNode=mix(color('#3c2817'),color('#94744f'),n);
+  for(const [x,z,l,y,r] of [[-9,-46,26,.5,.8],[17,-61,34,2.2,1.1],[31,-28,20,-.9,.55],[-15,-13,15,1.9,.42]]){ const q=[]; for(let i=0;i<=5;i++){ const t=i/5-.5, xx=x+Math.cos(y)*l*t, zz=z+Math.sin(y)*l*t; q.push([xx+R(-.7,.7),HEIGHT(xx,zz)+r*.7+(i===5?r*3.5:0)+R(.4),zz+R(-.7,.7)]); } scene.add(shadowed(new THREE.Mesh(limb(q,r,r*.35,8,10),m))); }
+}
+{ // หยดน้ำค้างบนพื้นและใบ
+  const m=phy({roughness:.02,metalness:0,transparent:true,opacity:.24,envMapIntensity:2.6,clearcoat:1,depthWrite:false}); m.colorNode=color('#dff0d0'); m.emissiveNode=U.glow.mul(U.sunI).mul(backlit(6.)).mul(.12).add(U.hor.mul(pow(float(1).sub(max(dot(normalView,positionViewDirection),0)),3.)).mul(.5));
+  inst(new THREE.SphereGeometry(1,16,12),m,spots(520,(e,o,w)=>e>1.5&&e<16&&w>11).map(([x,z])=>{ const s=R(.04,.12); return compose(x,HEIGHT(x,z)+s*.6,z,0,0,0,s,s*.85,s).clone(); }),false,false);
+}
+{ // แอ่งน้ำ
+  const m=phy({roughness:.03,metalness:0,envMapIntensity:1.7,transparent:true,opacity:.9}); const w=positionWorld.xz, rip=(s,v)=>mx_noise_float(vec3(w.mul(s),time.mul(v)));
+  m.colorNode=color('#1a2211'); const nx=rip(.9,.35).mul(.035), nz=mx_noise_float(vec3(w.mul(.9).add(40.),time.mul(.35))).mul(.035); m.normalNode=normalize(cameraViewMatrix.mul(vec4(nx,1.,nz,0)).xyz);
+  const g=new THREE.CircleGeometry(PUDDLE.r*1.35,64).rotateX(-Math.PI/2), me=new THREE.Mesh(g,m); me.position.set(PUDDLE.x,PUDDLE.y,PUDDLE.z); me.receiveShadow=true; scene.add(me);
+}
+{ // แลนด์มาร์ก: กระถางแตก โอ่ง รั้วไม้ไผ่ พุ่มไม้
+  const clay=(a,b)=>{ const m=std({roughness:.86,side:THREE.DoubleSide}); const n=mx_fractal_noise_float(positionWorld.mul(.32),4).mul(.5).add(.5); m.colorNode=mix(mix(color(a),color(b),n),color('#5f6b2c'),smoothstep(.5,.85,n).mul(smoothstep(26.,2.,positionWorld.y)).mul(.7)); return m; };
+  const pot=new THREE.Mesh(new THREE.LatheGeometry([[0,0],[8.6,0],[9.4,.8],[14,24],[16.2,24.2],[16.6,30],[14.6,30.2],[13.4,24],[8.6,2],[0,2]].map(a=>new THREE.Vector2(...a)),64,0,Math.PI*1.68),clay('#8d4524','#c8754a')); pot.position.set(11,HEIGHT(8,-90)+11,-101); pot.rotation.set(1.42,.25,.3,'YXZ'); scene.add(shadowed(pot));
+  const jar=new THREE.Mesh(new THREE.LatheGeometry([[0,0],[16,0],[19,4],[28,24],[31,42],[28,58],[20,67],[17.5,70],[20,73.5],[20.5,75],[16,75],[15,69]].map(a=>new THREE.Vector2(...a)),80),phy({roughness:.42,clearcoat:.6,clearcoatRoughness:.3}));
+  { const y=positionGeometry.y,a=T.atan(positionGeometry.z,positionGeometry.x), wave=smoothstep(.1,.0,abs(y.sub(38.).sub(sin(a.mul(5.)).mul(6.)).div(9.)).sub(.35)), band=smoothstep(.8,.4,abs(y.sub(55.))).add(smoothstep(.8,.4,abs(y.sub(21.)))), scale=mx_worley_noise_float(vec3(a.mul(8.),y.mul(.4),0.)); jar.material.colorNode=mix(mix(color('#4b2411'),color('#6e3617'),mx_noise_float(positionGeometry.mul(.2)).mul(.5).add(.5)),mix(color('#d79b3c'),color('#a5661f'),scale),clamp(wave.add(band),0,1)); }
+  jar.position.set(-47,HEIGHT(-47,-138)-3,-142); scene.add(shadowed(jar,true)); sun.shadow.camera.far=320;
+  const bam=std({roughness:.5}), L=[]; const by=positionGeometry.y; bam.colorNode=mix(color('#8d7a34'),color('#c9b15e'),varying(hash(instanceIndex))).mul(mix(.35,1.,smoothstep(.0,.012,abs(fract(by.mul(5.)).sub(.5)))));
+  for(let i=0;i<46;i++) L.push(compose(-190+i*8.4+R(-.6,.6),70,-206+R(-1,1),R(-.02,.02),R(6),R(-.02,.02),4.0,185+R(-12,12),4.0).clone()); inst(new THREE.CylinderGeometry(1,1,1,14,20),bam,L,false,false);
+  // พุ่มใบด้านหลัง: ช่องแสงระหว่างใบกลายเป็นโบเก้
+  const lg=leafGeo(1,.27,6,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.96+.02,.8)),.8),(t)=>-.25*t*t,.25), lm=std({side:THREE.DoubleSide,roughness:.42}), r=varying(hash(instanceIndex)); lm.colorNode=mix(color('#1c3a0d'),color('#5e8a22'),r); lm.emissiveNode=U.trans.mul(U.transI).mul(backlit(1.6)).mul(r).mul(.75); lm.positionNode=positionLocal.add(wind(.35));
+  const B=[]; for(let i=0;i<5200;i++){ const a=R(6.283), far=R(150,235); let x=Math.cos(a)*far, z=-60+Math.sin(a)*far*.95; if(z<-190) z=-222-R(30); const y=Math.pow(R(),.8)*lerp(60,210,vn(a*2.4+3,1)); if(vn(x*.03+y*.02,z*.03+y*.045)<.42) continue; B.push(compose(x,y,z,R(-1.4,1.4),R(6.28),R(-1,1),R(13,30)).clone()); } inst(lg,lm,B,false,false);
+}
+
+/* ---------- แมลง ---------- */
+const EYE='#0a0705', legM=chitin({roughness:.4}), BUGS=[];
+const legSet=(out,up,down,th,col,hips)=>{ const g=part(limb([[0,0,0],[out*.42,up,0],[out*.86,-down*.78,0],[out*1.12,-down,.0]],th,th*.38,3,6),col); return hips.flatMap(([x,y,z,yaw],i)=>[1,-1].map(s=>{ const m=shadowed(new THREE.Mesh(g,legM)); m.position.set(x*s,y,z); m.userData={base:s>0?yaw:Math.PI-yaw,phase:((i+(s>0?0:1))%2)*Math.PI,s}; m.rotation.order='YXZ'; m.rotation.y=m.userData.base; return m; })); };
+const antennae=(p,len,col,th=.04)=>[1,-1].map(s=>part(limb([[p[0]*s,p[1],p[2]],[p[0]*s+len*.35*s,p[1]+len*.45,p[2]+len*.35],[p[0]*s+len*.6*s,p[1]+len*.28,p[2]+len*.95]],th,th*.7,4,5),col));
+class Bug{ constructor(o){ Object.assign(this,{yaw:0,speed:0,gait:0,scale:1,h:1,wings:[],fly:0,...o}); this.g=new THREE.Group(); this.body=new THREE.Group(); this.g.add(this.body); this.legs.forEach(l=>this.body.add(l)); this.parts.forEach(p=>this.body.add(shadowed(p))); this.wings.forEach(w=>this.body.add(w)); this.g.scale.setScalar(this.scale); this.pos=new THREE.Vector3(...(o.at||[0,0,0])); scene.add(this.g); BUGS.push(this); this.n=new THREE.Vector3(0,1,0); }
+  place(dt,t){ const p=this.pos; if(!this.fly){ if(!this.fixedY) p.y=HEIGHT(p.x,p.z); NORMAL(p.x,p.z,this.n); } else this.n.lerp(UP,.1);
+    const f=P.set(Math.sin(this.yaw),0,Math.cos(this.yaw)).clone(), r=new THREE.Vector3().crossVectors(this.n,f).normalize(); f.crossVectors(r,this.n); mA.makeBasis(r,this.n,f); this.g.quaternion.slerp(QT.setFromRotationMatrix(mA),1-Math.exp(-9*dt)); this.g.position.copy(p).addScaledVector(this.n,this.h*this.scale);
+    this.gait+=this.speed*dt*(3.4/this.scale); const a=this.fly?0:Math.min(1,this.speed*.6); this.legs.forEach(l=>{ const q=this.gait+l.userData.phase; l.rotation.y=l.userData.base+Math.sin(q)*.34*a*l.userData.s; l.rotation.z=Math.max(0,Math.cos(q))*.3*a+(this.fly?.35:0)+Math.sin(t*1.3+l.userData.phase)*.01; });
+    this.body.position.y=Math.abs(Math.sin(this.gait))*.05*a+Math.sin(t*1.7+this.yaw)*.012; } }
+const wingMat=(()=>{ const m=phy({side:THREE.DoubleSide,transparent:true,opacity:.34,roughness:.12,iridescence:1,iridescenceIOR:1.6,envMapIntensity:1.6,depthWrite:false}); const v=smoothstep(.35,.1,mx_worley_noise_float(vec3(uv().mul(vec2(7.,16.)),0.))); m.colorNode=mix(color('#3a2f1c'),color('#fff3da'),v); m.opacityNode=mix(float(.62),float(.22),v); m.emissiveNode=U.glow.mul(backlit(2.)).mul(.5); return m; })();
+const wing=(len,wid)=>{ const m=new THREE.Mesh(leafGeo(len,wid,14,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.94+.03,1.25)),.6),(t,s)=>.03*Math.sin(t*20)+.03*s,.03),wingMat); m.rotation.order='YXZ'; return m; };
+
+// 1) เต่าทอง: พาหนะตัวแรก
+const lady=(()=>{ const G=[part(ball(28,18),'#120b08',{p:[0,-.15,-.1],s:[1.75,.7,2.1]}),part(ball(28,18),'#0f0a08',{p:[0,.28,1.75],s:[1.32,.78,.85]}),part(ball(20,14),'#0c0807',{p:[0,.05,2.5],s:[.72,.52,.5]})];
+  for(const s of [1,-1]) G.push(part(ball(14,10),'#fff4dc',{p:[.92*s,.52,2.02],s:[.36,.34,.34]}),part(ball(12,10),EYE,{p:[.55*s,.2,2.72],s:[.19,.2,.19]}),part(ball(10,8),'#fff4dc',{p:[.28*s,.32,2.84],s:[.14,.1,.1]})); G.push(...antennae([.3,.15,2.85],.85,'#5a3a1c',.05));
+  const body=new THREE.Mesh(mergeGeometries(G),chitin()), em=phy({roughness:.24,clearcoat:1,clearcoatRoughness:.06,envMapIntensity:1.35,side:THREE.DoubleSide}), pg=positionGeometry, ax=abs(pg.x); let k=float(0);
+  for(const [x,y,z,r] of [[.95,1.0,.75,.42],[1.12,.72,-.7,.46],[.55,1.22,-.35,.38],[.55,.6,-1.62,.34],[0,1.33,1.2,.42]]) k=max(k,smoothstep(r,r*.86,length(vec3(ax,pg.y,pg.z).sub(vec3(x,y,z))))); em.colorNode=mix(mix(color('#c21405'),color('#ff4a10'),smoothstep(.2,1.5,pg.y)),color('#0d0706'),k); em.roughnessNode=mix(float(.24),float(.32),k);
+  const el=[1,-1].map(s=>{ const g=new THREE.SphereGeometry(1,28,22,s>0?Math.PI/2:-Math.PI/2,Math.PI,0,Math.PI*.56); g.scale(1.98,1.48,2.28); const p=new THREE.Group(), m=shadowed(new THREE.Mesh(g,em)); m.position.set(0,-.12,-1.55); p.position.set(0,.12,1.35); p.add(m); p.userData.s=s; return p; });
+  const w=[1,-1].map(s=>{ const m=wing(5.4,1.25); m.position.set(.5*s,.85,.7); m.userData.s=s; m.visible=false; return m; });
+  const b=new Bug({id:'lady',parts:[body],wings:w,h:1.12,scale:1.22,at:[4.3,0,-9.5],yaw:-.62,legs:legSet(1.75,.42,1.15,.13,'#150d09',[[1.05,-.2,1.2,-.45],[1.25,-.25,.1,.05],[1.05,-.2,-1.0,.5]])}); el.forEach(e=>b.body.add(e)); b.el=el; b.open=0; return b; })();
+
+// 2) ด้วงกว่าง, แมลงทับ
+function beetle({id,cols,horns,scale,at,yaw,mat,long=1}){ const [a,b2,c]=cols, G=[part(ball(30,20),a,{p:[0,.05,-1.1],s:[1.62,1.12,2.35*long]}),part(ball(28,18),b2,{p:[0,.18,1.35],s:[1.42,.98,1.02]}),part(ball(18,12),c,{p:[0,-.12,2.4],s:[.62,.5,.6]})];
+  for(const s of [1,-1]) G.push(part(ball(10,8),EYE,{p:[.52*s,.02,2.55],s:[.17,.17,.17]})); G.push(...antennae([.4,-.1,2.8],.7,c,.045));
+  if(horns){ G.push(part(limb([[0,.7,1.6],[0,1.5,2.7],[0,1.55,3.9],[0,1.1,4.9]],.36,.15,7,10),b2)); for(const s of [1,-1]) G.push(part(limb([[0,1.2,4.7],[.18*s,1.0,5.05],[.42*s,.72,5.25]],.15,.05,4,7),b2),part(limb([[0,.35,4.95],[.2*s,.6,5.3],[.42*s,.95,5.4]],.15,.05,4,7),c)); G.push(part(limb([[0,.1,2.6],[0,-.12,3.7],[0,.0,4.5],[0,.4,5.0]],.27,.14,7,10),c)); }
+  return new Bug({id,parts:[new THREE.Mesh(mergeGeometries(G),mat)],h:1.3,scale,at,yaw,legs:legSet(2.15,.55,1.35,.17,c,[[.95,-.4,1.5,-.6],[1.1,-.45,0,.05],[.95,-.4,-1.5,.6]])}); }
+const elytraShade=(m,c)=>{ const p=positionGeometry, e=smoothstep(.35,.2,p.z); m.colorNode=c.mul(mix(1.,smoothstep(.0,.05,abs(p.x)).mul(.85).add(.15),e)).mul(mix(1.,sin(p.x.mul(22.)).mul(.12).add(.94),e)); return m; };
+const rhinoM=phy({roughness:.3,clearcoat:1,clearcoatRoughness:.1,envMapIntensity:1.5}); elytraShade(rhinoM,vertexColor());
+const jewelM=phy({roughness:.2,metalness:.85,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:2.1}); { const f=pow(float(1).sub(max(dot(normalView,positionViewDirection),0)),1.6); elytraShade(jewelM,mix(mix(color('#0c9a4a'),color('#35d06a'),vertexColor().r),mix(color('#e0a020'),color('#d2401c'),smoothstep(.55,1.,f)),smoothstep(.15,.75,f)).mul(vertexColor().g.mul(.7).add(.3))); }
+const rhino=beetle({id:'rhino',cols:['#6e2a10','#4a1a0b','#220c06'],horns:true,scale:1.75,at:[-17,0,-28],yaw:.9,mat:rhinoM});
+const jewel=beetle({id:'jewel',cols:['#40ff40','#c0ff40','#404040'],horns:false,scale:1.0,at:[4,0,-61],yaw:.4,mat:jewelM,long:1.28});
+
+// 3) หอยทาก
+const snail=(()=>{ const m=phy({roughness:.35,clearcoat:.8,clearcoatRoughness:.2}); const u=uv(), g0=[]; const N=150,rad=16,pos=[],uvs=[],idx=[]; for(let i=0;i<=N;i++){ const t=i/N, a=t*Math.PI*2*3.4, r=.14*Math.exp(t*2.95), q=r*.60, cx=(.38-.38*t)*2.6; for(let j=0;j<=rad;j++){ const b=j/rad*6.283, d=r+Math.cos(b)*q; pos.push(cx+Math.sin(b)*q*1.05,Math.sin(a)*d,Math.cos(a)*d); uvs.push(t,j/rad); } } for(let i=0;i<N;i++)for(let j=0;j<rad;j++){ const a=i*(rad+1)+j,b=a+rad+1; idx.push(a,a+1,b,b,a+1,b+1); }
+  const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); sg.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); sg.setIndex(idx); sg.computeVertexNormals(); m.side=THREE.DoubleSide; const st=sin(u.x.mul(210.)).mul(.5).add(.5); m.colorNode=mix(mix(color('#8a4a1c'),color('#e3b06a'),st.mul(.7)),color('#54250e'),smoothstep(.09,.05,abs(u.y.sub(.25)))); m.emissiveNode=color('#ff9a40').mul(U.sunC).mul(U.sunI).mul(backlit(1.6)).mul(.02);
+  const shell=new THREE.Mesh(sg,m); shell.position.set(-.35,2.7,-.7); shell.rotation.set(.45,0,.16); shell.scale.setScalar(.72); const bm=phy({roughness:.28,clearcoat:.9,clearcoatRoughness:.25}); const n=mx_worley_noise_float(positionGeometry.mul(2.6)); bm.colorNode=mix(color('#6d5638'),color('#cdb07c'),n); bm.emissiveNode=color('#ffb060').mul(U.sunC).mul(U.sunI).mul(backlit(1.6)).mul(.03);
+  const G=[limb([[0,.12,-4.6],[0,.35,-2.6],[0,.7,0],[0,.75,2.4],[0,1.25,3.9],[0,1.55,4.6]],.12,.62,8,14)]; const p=G[0].attributes.position; for(let i=0;i<p.count;i++){ const z=p.getZ(i), w=1+1.15*Math.exp(-Math.pow((z+.3)/2.6,2)); p.setX(i,p.getX(i)*w*1.35); if(p.getY(i)<.35) p.setY(i,Math.max(p.getY(i),.02)); } G[0].computeVertexNormals(); G.push(ball(18,12).scale(.72,.62,.7).translate(0,1.55,4.5)); for(const s of [1,-1]) G.push(limb([[.3*s,1.9,4.7],[.55*s,2.8,5.2],[.7*s,3.5,5.5]],.13,.08,5,7),ball(10,8).scale(.16,.16,.16).translate(.7*s,3.55,5.52),limb([[.25*s,1.4,5.0],[.4*s,1.3,5.6]],.09,.06,4,6));
+  return new Bug({id:'snail',parts:[shell,new THREE.Mesh(mergeGeometries(G.map(g=>{ g=g.index?g.toNonIndexed():g; return g; })),bm)],legs:[],h:0,scale:1.25,at:[pathX(-38)-2,0,-38],yaw:1.2}); })();
+
+// 4) ผีเสื้อหนอนใบรัก
+const flyM=std({side:THREE.DoubleSide,roughness:.55}); { const p=uv(), n=mx_noise_float(vec3(p.mul(vec2(5.,3.)),2.)); const edge=smoothstep(.74,.86,abs(p.x.sub(.5)).mul(2.).max(p.y).add(n.mul(.06))), vein=smoothstep(.12,.03,abs(fract(p.x.mul(5.).add(.5)).sub(.5))).mul(.8), dots=smoothstep(.3,.2,mx_worley_noise_float(vec3(p.mul(vec2(9.,13.)),0.))).mul(edge); const c=mix(mix(mix(color('#d9480a'),color('#ff9a1c'),p.y),color('#160a06'),max(edge,vein)),color('#fff6e4'),dots); flyM.colorNode=c; flyM.emissiveNode=c.mul(U.sunC).mul(U.sunI).mul(backlit(1.3).mul(.1).add(.01)); }
+const flyW=(()=>{ const f=leafGeo(4.0,1.55,12,t=>Math.pow(t,.55)*(1.15-.55*t*t)*.95,(t,s)=>.12*Math.sin(t*3),0).rotateY(.42), b=leafGeo(2.9,1.5,12,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.85+.08,.8)),.55),()=>-.04,0).rotateY(1.5); return mergeGeometries([f.rotateY(.35),b.rotateY(.35)]); })();
+const flies=[0,1,2,3].map(i=>{ const G=[part(ball(12,10),'#140b07',{p:[0,0,.3],s:[.24,.26,.6]}),part(ball(12,10),'#1d110a',{p:[0,-.06,-1],s:[.17,.17,1.05]}),part(ball(10,8),'#140b07',{p:[0,.04,1.0],s:[.22,.2,.22]}),...antennae([.08,.1,1.1],1.3,'#140b07',.025)]; const w=[1,-1].map(s=>{ const p=new THREE.Group(), m=shadowed(new THREE.Mesh(flyW,flyM)); m.scale.x=1; p.add(m); p.scale.x=s; p.userData.s=s; return p; }); return new Bug({id:'butterfly',parts:[new THREE.Mesh(mergeGeometries(G),legM)],wings:w,legs:[],h:0,fly:1,scale:R(.95,1.25),k:i,c:[[2,-19],[-10,-36],[18,-44],[5,-62]][i]}); });
+
+// 5) ผึ้ง
+const beeM=std({roughness:.75}); { const z=positionGeometry.z; beeM.colorNode=vertexColor().mul(mix(1.,mix(.06,1.,smoothstep(-.25,.25,sin(z.mul(8.5)))),smoothstep(-.35,-.5,z))); beeM.emissiveNode=color('#ffb030').mul(U.sunI).mul(backlit(1.4)).mul(pow(float(1).sub(max(dot(normalView,positionViewDirection),0)),2.)).mul(.16); }
+const bees=[0,1,2].map(i=>{ const G=[part(ball(18,14),'#f2a51a',{p:[0,-.08,-1.15],s:[.62,.6,1.05]}),part(ball(18,14),'#c98a2a',{p:[0,.05,.2],s:[.62,.6,.62]}),part(ball(14,12),'#2a1a0c',{p:[0,-.05,.98],s:[.42,.44,.32]}),...antennae([.12,.15,1.25],.55,'#140b07',.035)]; for(const s of [1,-1]) G.push(part(ball(10,8),EYE,{p:[.3*s,.05,1.04],s:[.17,.27,.2]}),part(limb([[.3*s,-.4,0],[.6*s,-.8,-.4],[.45*s,-1.2,-.8]],.06,.04,3,5),'#2a1a0c'),part(limb([[.3*s,-.4,.3],[.6*s,-.8,.3],[.5*s,-1.1,.1]],.06,.04,3,5),'#2a1a0c')); const w=[1,-1].map(s=>{ const m=wing(2,.42); m.position.set(.2*s,.5,.2); m.userData.s=s; return m; }); return new Bug({id:'bee',parts:[new THREE.Mesh(mergeGeometries(G),beeM)],wings:w,legs:[],h:0,fly:1,scale:.95,k:i,f:FLOWERS[[0,2,4][i]]}); });
+
+// 6) แมลงปอเกาะปลายกิ่ง
+const dragon=(()=>{ const m=chitin({roughness:.25,metalness:.25}), G=[part(ball(18,12),'#c0271a',{p:[0,.1,.6],s:[.48,.55,.85]}),part(ball(16,12),'#7a1510',{p:[0,.2,1.75],s:[.3,.3,.3]})]; for(const s of [1,-1]) G.push(part(ball(16,12),'#b8301a',{p:[.27*s,.3,1.78],s:[.33,.36,.33]})); for(let i=0;i<8;i++) G.push(part(ball(12,10),i%2?'#d8391f':'#ef5a2a',{p:[0,.12+.02*i,-.5-i*.62],s:[.19-.008*i,.19-.008*i,.4]})); const w=[[1,.75,1.42],[-1,.75,1.42],[1,.2,1.68],[-1,.2,1.68]].map(([s,z,a])=>{ const q=wing(5,.56); q.position.set(.15*s,.5,z); q.userData={s,a}; q.rotation.y=s*a; return q; }); return new Bug({id:'dragonfly',parts:[new THREE.Mesh(mergeGeometries(G),m)],wings:w,h:.35,scale:1.35,fly:1,at:[16,HEIGHT(16,-30)+9.2,-30],yaw:2.6,legs:legSet(.8,.1,.75,.06,'#1a0d08',[[.2,-.25,1.1,-.6],[.22,-.28,.7,.1],[.2,-.28,.3,.7]])}); })();
+{ const r=std({roughness:.8}); r.colorNode=color('#6d5530'); const x=16,z=-30,y=HEIGHT(x,z); scene.add(shadowed(new THREE.Mesh(limb([[x+2.6,y-1,z+2],[x+1.2,y+4,z+.8],[x,y+8.95,z]],.34,.14,8,8),r))); }
+
+// 7) มดแดงขนใบไม้: InstancedMesh ทั้งขบวน
+const ANT_N=30, ANT=(()=>{ const c='#b5400f',G=[part(ball(16,12),'#8f2c0a',{p:[0,.12,-.98],s:[.36,.36,.56]}),part(ball(10,8),c,{p:[0,.02,-.38],s:[.11,.17,.13]}),part(ball(14,10),c,{p:[0,.06,.12],s:[.2,.21,.44]}),part(ball(16,12),'#c94c14',{p:[0,.12,.82],s:[.34,.29,.36]})]; for(const s of [1,-1]) G.push(part(ball(8,6),EYE,{p:[.25*s,.2,.92],s:[.08,.09,.09]}),part(limb([[.14*s,.02,1.1],[.24*s,0,1.35],[.05*s,-.02,1.5]],.055,.025,4,5),'#5c1a06'),part(limb([[.12*s,.25,1.08],[.45*s,.6,1.3],[.62*s,.35,1.95]],.032,.024,4,5),c)); const body=new THREE.InstancedMesh(mergeGeometries(G),chitin({roughness:.3}),ANT_N), leg=new THREE.InstancedMesh(part(limb([[0,0,0],[.42,.34,0],[.9,-.42,0],[1.12,-.52,0]],.052,.024,3,5),'#9a330c'),legM,ANT_N*6);
+  const lm=std({side:THREE.DoubleSide,roughness:.5}); const lu=uv().x.sub(.5).abs(), lv=smoothstep(.72,1.,sin(uv().y.mul(44.).sub(lu.mul(24.)))).max(smoothstep(.035,.0,lu)); lm.colorNode=mix(color('#4d7a18'),color('#93b534'),varying(hash(instanceIndex))).mul(mix(1.,1.45,lv)); lm.emissiveNode=U.trans.mul(U.transI).mul(backlit(1.8)).mul(mix(.24,.08,lv)); const load=new THREE.InstancedMesh(leafGeo(1.75,.5,16,t=>Math.pow(Math.sin(Math.PI*Math.pow(t*.94+.03,.8)),.8),(t,s)=>.3*Math.sin(t*3.2)+.08*s,.42),lm,ANT_N); for(const m of [body,leg,load]){ m.frustumCulled=false; scene.add(shadowed(m)); } return {body,leg,load}; })();
+const antPos=[]; const aX=z=>pathX(z)-2.35+Math.sin(z*.3)*.55;
+function updateAnts(t){ const len=76; for(let i=0;i<ANT_N;i++){ const back=i%3===0, s0=((i/ANT_N*len+(back?-1:1)*t*1.7)%len+len)%len, z=4.5-s0, x=aX(z)+(back?-1.25:0), dz=back?.4:-.4, x2=aX(z+dz)+(back?-1.25:0), yaw=Math.atan2(x2-x,dz), y=HEIGHT(x,z)+.62, n=NORMAL(x,z), pitch=Math.atan2(n.x*Math.sin(yaw)+n.z*Math.cos(yaw),n.y), ga=t*15+i*2; antPos[i]=[x,z];
+    mA.compose(P.set(x,y+Math.sin(ga*2)*.015,z),QT.setFromEuler(E.set(pitch,yaw,0,'YXZ')),S.setScalar(1.18)); ANT.body.setMatrixAt(i,mA);
+    for(let k=0;k<6;k++){ const sd=k&1?-1:1,j=k>>1,ph=ga+((j+(k&1))%2)*Math.PI,by=[-.65,.05,.75][j]+Math.sin(ph)*.32; mB.compose(P.set(.13*sd,.02,.36-j*.27),QT.setFromEuler(E.set(0,sd>0?by:Math.PI-by,Math.max(0,Math.cos(ph))*.32,'YXZ')),S.setScalar(1)); ANT.leg.setMatrixAt(i*6+k,mB.premultiply(mA)); }
+    mB.compose(P.set(0,.55,1.35),QT.setFromEuler(E.set(-1.0,Math.PI,.5*Math.sin(i*9),'YXZ')),S.setScalar(back||i%3===2?0:.62+.4*h2(i,3))); ANT.load.setMatrixAt(i,mB.premultiply(mA)); } for(const k in ANT) ANT[k].instanceMatrix.needsUpdate=true; }
+
+/* ---------- ยักษ์ประจำสวน: แมว หนู นก ----------
+   รูปทรงมาจาก SDF (รวมก้อนแบบเนียน) -> surface nets, ขนใช้ shell texturing */
+function sdfMesh(prims,k,lo,hi,h){
+  const smin=(a,b)=>{ const q=Math.max(k-Math.abs(a-b),0)/k; return Math.min(a,b)-q*q*k*.25; };
+  const F=(x,y,z)=>{ const ax=Math.abs(x); let d=1e3; for(const p of prims){ const X=p.m?ax:x; let e; if(p.e){ const [a,b,c,r,s,t]=p.e, u=(X-a)/r,v=(y-b)/s,w=(z-c)/t; const l=Math.sqrt(u*u+v*v+w*w), g=Math.sqrt(u*u/(r*r)+v*v/(s*s)+w*w/(t*t))||1e-6; e=l*(l-1)/g; } else { const [a,b,c,a2,b2,c2,r0,r1]=p.c, dx=a2-a,dy=b2-b,dz=c2-c, q=clampN(((X-a)*dx+(y-b)*dy+(z-c)*dz)/(dx*dx+dy*dy+dz*dz),0,1); e=Math.hypot(X-a-dx*q,y-b-dy*q,z-c-dz*q)-lerp(r0,r1,q); } d=smin(d,e); } return d; };
+  const n=[0,1,2].map(i=>Math.ceil((hi[i]-lo[i])/h)+1), [A,B,Z]=n, V=new Float32Array(A*B*Z), id=(i,j,l)=>i+A*(j+B*l); for(let l=0;l<Z;l++)for(let j=0;j<B;j++)for(let i=0;i<A;i++) V[id(i,j,l)]=F(lo[0]+i*h,lo[1]+j*h,lo[2]+l*h);
+  const I=new Int32Array(A*B*Z).fill(-1), pos=[], idx=[]; const ed=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  for(let l=0;l<Z-1;l++)for(let j=0;j<B-1;j++)for(let i=0;i<A-1;i++){ const v=[]; let s=0; for(let c=0;c<8;c++){ v[c]=V[id(i+(c&1),j+((c>>1)&1),l+(c>>2))]; if(v[c]<0) s++; } if(s===0||s===8) continue; let x=0,y=0,z=0,m=0; for(const [a,b] of ed) if((v[a]<0)!==(v[b]<0)){ const t=v[a]/(v[a]-v[b]); x+=lerp(a&1,b&1,t); y+=lerp((a>>1)&1,(b>>1)&1,t); z+=lerp(a>>2,b>>2,t); m++; } I[id(i,j,l)]=pos.length/3; pos.push(lo[0]+(i+x/m)*h,lo[1]+(j+y/m)*h,lo[2]+(l+z/m)*h); }
+  const quad=(a,b,c,d,f)=>f?idx.push(a,b,c,a,c,d):idx.push(a,c,b,a,d,c);
+  for(let l=1;l<Z-1;l++)for(let j=1;j<B-1;j++)for(let i=1;i<A-1;i++){ const s=V[id(i,j,l)]<0; if(s!==(V[id(i+1,j,l)]<0)) quad(I[id(i,j-1,l-1)],I[id(i,j,l-1)],I[id(i,j,l)],I[id(i,j-1,l)],s); if(s!==(V[id(i,j+1,l)]<0)) quad(I[id(i-1,j,l-1)],I[id(i-1,j,l)],I[id(i,j,l)],I[id(i,j,l-1)],s); if(s!==(V[id(i,j,l+1)]<0)) quad(I[id(i-1,j-1,l)],I[id(i,j-1,l)],I[id(i,j,l)],I[id(i-1,j,l)],s); }
+  const g=new THREE.BufferGeometry(), nr=new Float32Array(pos.length), e=h*.6, v=new THREE.Vector3(); for(let i=0;i<pos.length;i+=3){ const [x,y,z]=[pos[i],pos[i+1],pos[i+2]]; v.set(F(x+e,y,z)-F(x-e,y,z),F(x,y+e,z)-F(x,y-e,z),F(x,y,z+e)-F(x,y,z-e)).normalize().toArray(nr,i); }
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('normal',new THREE.BufferAttribute(nr,3)); g.setIndex(idx); return g;
+}
+function fur(geo,{len,dens,shells,col,rough=.72,sway=null,sheen=.5}){
+  shells=quality==='low'?Math.ceil(shells/2):shells; const m=std({roughness:rough}), t=varying(float(instanceIndex).div(shells-1)), pg=positionGeometry;
+  m.positionNode=Fn(()=>{ const p=positionLocal.add(normalize(T.normalGeometry).mul(t.mul(len))).toVar(); p.y.subAssign(t.mul(t).mul(len*.45)); if(sway) p.addAssign(sway()); return p; })();
+  m.opacityNode=Fn(()=>{ const n=mx_noise_float(pg.mul(dens)).mul(.5).add(.5); Discard(t.greaterThan(.01).and(n.lessThan(t.mul(.62).add(.2)))); return float(1); })();
+  const c=col(pg); m.colorNode=c.mul(mix(.5,1.12,t)); m.emissiveNode=c.mul(U.sunC).mul(U.sunI).mul(backlit(1.3)).mul(pow(float(1).sub(max(dot(normalView,positionViewDirection),0)),2.)).mul(t).mul(sheen*.4);
+  const k=new THREE.InstancedMesh(geo,m,shells); for(let i=0;i<shells;i++) k.setMatrixAt(i,M.identity()); k.frustumCulled=false; return shadowed(k); }
+const whisk=(p,q,n,sp,len,mat)=>{ const L=[]; for(const s of [1,-1]) for(let i=0;i<n;i++){ const a=(i/(n-1)-.5)*sp; L.push(limb([[p*s,q[0],q[1]],[(p+len*.55)*s,q[0]+a*len*.5+len*.05,q[1]+len*.08],[(p+len)*s,q[0]+a*len-len*.08,q[1]-len*.12]],len*.008,len*.002,4,4)); } return shadowed(new THREE.Mesh(mergeGeometries(L),mat),false); };
+const whiteM=std({roughness:.4}); whiteM.colorNode=color('#fffaf0'); whiteM.emissiveNode=U.sunC.mul(U.sunI).mul(backlit(1.5)).mul(.06);
+const pinkM=phy({roughness:.42,clearcoat:.4}); pinkM.colorNode=color('#e39a90'); pinkM.emissiveNode=color('#ff5a3a').mul(U.sunI).mul(backlit(1.6)).mul(.022);
+const beadM=phy({roughness:.05,clearcoat:1,clearcoatRoughness:.02,envMapIntensity:2}); beadM.colorNode=color('#0a0606');
+
+// แมวส้ม: นั่งเฝ้าสวน สูงราว 46 ซม. = 21 เท่าของตัวเอก
+const cat=(()=>{ const g=new THREE.Group(), head=new THREE.Group(); g.add(head); head.position.set(0,33.5,7.5);
+  const tabby=(c,white)=>mix(mix(color('#b35a16'),color('#efa04a'),c),color('#fff3e0'),white);
+  const body=sdfMesh([{e:[0,11,-6,10.4,11,12]},{c:[0,13,-4,0,28,4.5,9.6,6.6]},{e:[0,22,7.5,5.8,8,4.4]},{e:[0,31.5,6,5.2,5,5]},{m:1,e:[8.3,7.2,1,4.4,7,8.6]},{m:1,c:[8.8,2.1,5,9.3,1.9,12,2.3,2.1]},{m:1,c:[3.7,20,7.5,3.3,3,11.5,3.1,2.2]},{m:1,e:[3.3,1.8,13,2.6,1.9,3.1]}],3.2,[-17,-1.5,-21],[17,39,19],.95);
+  const bc=p=>{ const n=mx_noise_float(p.mul(.16)), st=smoothstep(-.25,.35,sin(p.y.mul(.95).add(p.z.mul(.42)).add(n.mul(2.6)))), ax=abs(p.x), w=smoothstep(4.6,2.6,ax.add(n)).mul(smoothstep(6.5,9.5,p.z)).mul(smoothstep(12.,16.,p.y)).max(smoothstep(5.2,3.4,p.y.add(n)).mul(smoothstep(7.,9.5,p.z))); return tabby(st.mul(.8).add(.12),w); };
+  g.add(fur(body,{len:1.9,dens:3.1,shells:15,col:bc}));
+  const hg=sdfMesh([{e:[0,2,0,6.7,5.9,6.2]},{m:1,e:[3.6,0,2.3,3.5,3.0,3.4]},{m:1,e:[1.35,-1.1,6.0,1.9,1.55,1.8]},{e:[0,-2.5,5.2,1.8,1.25,1.5]},{e:[0,1.0,5.2,1.7,2,2]},{m:1,c:[4.3,5.6,-.6,5.9,11.4,-1.0,2.7,.25]}],1.7,[-10,-6,-8.5],[10,13.5,9.5],.55);
+  const hc=p=>{ const ax=abs(p.x), n=mx_noise_float(p.mul(.4)), brow=smoothstep(.1,.5,sin(ax.mul(2.5).add(.9))).mul(smoothstep(4.,5.6,p.y)), chk=smoothstep(.0,.5,sin(p.y.mul(2.1).add(ax.mul(.9)))).mul(smoothstep(3.6,5.2,ax)), w=smoothstep(3.4,1.9,length(vec2(ax.mul(.85),p.y.add(1.6)))).mul(smoothstep(3.6,5.2,p.z)), ear=smoothstep(7.,8.4,p.y).mul(smoothstep(-.5,.3,p.z.add(.4))); return mix(tabby(float(.86).add(n.mul(.15)).sub(brow.max(chk).mul(.75)),w),color('#e8a08c'),ear.mul(.85)); };
+  head.add(fur(hg,{len:1.05,dens:4.6,shells:13,col:hc}));
+  const em=phy({roughness:.04,clearcoat:1,clearcoatRoughness:.01,envMapIntensity:1.6}); { const p=positionGeometry, sl=smoothstep(.34,.26,length(vec2(p.x.mul(mix(2.5,1.25,U.night)),p.y.mul(.42)))), r=length(p.xy); const ir=mix(color('#d8e04a'),color('#5f8f2a'),smoothstep(.25,.72,r)).mul(mix(1.,.1,smoothstep(.74,.84,r))); em.colorNode=mix(ir,color('#050403'),sl); em.emissiveNode=ir.mul(mix(.12,1.7,U.night)).mul(sl.oneMinus()); }
+  const eyes=[1,-1].map(s=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(1,28,20),em); e.scale.setScalar(2.05); e.position.set(2.85*s,1.8,5.15); e.rotation.y=.2*s; head.add(e); return e; });
+  const lid=std({roughness:.8}); lid.colorNode=color('#c06a22'); const lids=[1,-1].map(s=>{ const l=new THREE.Mesh(new THREE.SphereGeometry(2.17,24,14,0,6.283,0,Math.PI/2),lid); l.position.set(2.85*s,1.8,5.15); l.rotation.order='YXZ'; l.rotation.y=.2*s; head.add(l); return l; });
+  const nose=new THREE.Mesh(ball(14,10).scale(.72,.46,.5).translate(0,-.05,8.05),pinkM); head.add(nose,whisk(2.4,[-1.3,7.0],5,.55,9,whiteM));
+  const tg=limb([[0,4,-15],[9,2.6,-18],[17,2.4,-11],[19,2.4,1],[14.5,2.6,12],[8,3.2,17]],2.2,1.5,10,14); const tc=()=>{ const u=uv().x, st=smoothstep(-.2,.4,sin(u.mul(52.))); return mix(tabby(st.mul(.8).add(.1),float(0)),color('#a34c10'),smoothstep(.9,.96,u)); };
+  g.add(fur(tg,{len:1.8,dens:3.1,shells:13,col:tc,sway:()=>{ const u=uv().x, k=pow(smoothstep(.55,1.,u),2.); return vec3(sin(time.mul(1.4)).mul(3.6),sin(time.mul(1.4).add(.8)).add(1.).mul(2.4),0).mul(k); }}));
+  g.position.set(4,HEIGHT(4,-84)-.6,-84); g.rotation.y=.02; scene.add(g); return {g,head,lids,yaw:0,pitch:0,blink:3}; })();
+
+// หนูหริ่ง: ตัวยาว 8 ซม. = ช้างสำหรับตัวเอก
+const mouse=(()=>{ const geo=sdfMesh([{e:[0,2.7,-1.6,2.25,2.3,3.3]},{e:[0,2.3,1.6,1.65,1.65,2.1]},{e:[0,2.75,3.9,1.3,1.25,1.6]},{c:[0,2.5,4.7,0,2.2,6.1,.9,.36]}],1.1,[-3.2,-.3,-5.8],[3.2,5.8,7.2],.24);
+  const f=fur(geo,{len:.42,dens:11,shells:11,sheen:.8,col:p=>mix(color('#e9dcc6'),mix(color('#7a5a3e'),color('#a9835a'),mx_noise_float(p.mul(3.)).mul(.5).add(.5)),smoothstep(1.3,2.5,p.y))});
+  const G=[]; for(const s of [1,-1]) G.push(ball(20,14).scale(.86,.92,.16).rotateY(.6*s).rotateX(-.25).translate(1.3*s,4.25,3.0)); G.push(ball(10,8).scale(.2,.17,.16).translate(0,2.25,6.5)); const pink=shadowed(new THREE.Mesh(mergeGeometries(G),pinkM));
+  const eye=new THREE.Mesh(mergeGeometries([1,-1].map(s=>ball(14,10).scale(.42,.45,.42).translate(1.2*s,3.3,4.95))),beadM), tail=shadowed(new THREE.Mesh(limb([[0,1.8,-4.5],[.4,.9,-6.6],[1.6,.5,-9],[.8,.6,-11.8]],.3,.07,8,8),pinkM));
+  const foot=limb([[0,0,0],[.1,-.75,.25],[.1,-1.15,.75]],.32,.16,4,6), legs=[[1.3,1.35,2.4,0],[-1.3,1.35,2.4,Math.PI],[1.7,1.35,-2.6,Math.PI],[-1.7,1.35,-2.6,0]].map(([x,y,z,p])=>{ const l=shadowed(new THREE.Mesh(foot,pinkM)); l.position.set(x,y,z); l.userData={phase:p,s:.3}; l.rotation.order='YXZ'; return l; });
+  const b=new Bug({id:'mouse',parts:[pink,eye,tail,whisk(.55,[2.2,6.0],5,.9,2.4,whiteM)],legs:[],h:0,at:[-9,0,-50],yaw:1}); b.body.add(f); b.feet=legs; legs.forEach(l=>b.body.add(l)); return b; })();
+
+// นกกางเขนบ้าน
+const bird=(()=>{ const g=new THREE.Group(), body=new THREE.Group(), head=new THREE.Group(); g.add(body); body.add(head); head.position.set(0,13.4,3.2);
+  const ink=n=>mix(color('#0c0f18'),color('#26324e'),n), noise=p=>mx_noise_float(p.mul(vec3(1.6,1.6,.7))).mul(.5).add(.5);
+  const bg=sdfMesh([{c:[0,9.1,-3,0,11.4,2.2,2.9,3.0]},{m:1,e:[2.5,9.7,-2.6,1.0,2.3,5.2]},{e:[0,13,3,2.2,2.2,2.2]}],1.5,[-5,4.5,-9.5],[5,16.5,7],.32);
+  body.add(fur(bg,{len:.55,dens:5.5,shells:9,rough:.45,sheen:.25,col:p=>{ const belly=smoothstep(9.4,8.3,p.y.sub(p.z.mul(.12))), bar=smoothstep(2.35,2.7,abs(p.x)).mul(smoothstep(.55,.35,abs(p.y.sub(10.4).sub(p.z.mul(.12))))); return mix(ink(noise(p)),color('#f6f3ea'),belly.max(bar)); }}));
+  head.add(fur(sdfMesh([{e:[0,1.2,.4,2.25,2.15,2.4]},{e:[0,.9,2.2,1.1,1.0,1.2]}],.9,[-3.2,-1.8,-3],[3.2,4.4,4.4],.3),{len:.42,dens:6,shells:9,rough:.45,sheen:.25,col:p=>ink(noise(p))}));
+  const dk=phy({roughness:.35,clearcoat:.6}); dk.colorNode=color('#14131a'); const bk=[]; bk.push(limb([[0,1.05,2.7],[0,1.05,4.0],[0,.82,5.4]],.55,.05,5,8),limb([[0,.72,2.7],[0,.68,3.8],[0,.72,4.9]],.42,.05,5,8)); head.add(shadowed(new THREE.Mesh(mergeGeometries(bk),dk)),new THREE.Mesh(mergeGeometries([1,-1].map(s=>ball(14,10).scale(.36,.4,.4).translate(1.62*s,1.65,1.7))),beadM));
+  const tm=std({roughness:.45,side:THREE.DoubleSide}); tm.colorNode=mix(color('#10131d'),color('#f4f1e8'),varying(vertexColor().r)); const T1=[]; for(let i=-3;i<=3;i++){ const q=part(leafGeo(11.5,.62,8,t=>.55+.45*Math.sin(t*2.6),()=>0,.1).rotateZ(0).rotateX(-2.45+Math.abs(i)*.03).rotateY(i*.085),Math.abs(i)>1?'#ffffff':'#000000',{p:[i*.18,9.6-Math.abs(i)*.08,-5.6]}); T1.push(q); } const tail=shadowed(new THREE.Mesh(mergeGeometries(T1),tm)); body.add(tail);
+  const L=[]; for(const s of [1,-1]){ L.push(limb([[1.2*s,7,-.6],[1.35*s,3.6,-1.2],[1.3*s,.25,.2]],.32,.2,5,7)); for(const a of [-.5,0,.5,3.14]) L.push(limb([[1.3*s,.25,.2],[1.3*s+Math.sin(a)*1.1,.3,.2+Math.cos(a)*1.2],[1.3*s+Math.sin(a)*1.9,.08,.2+Math.cos(a)*2]],.18,.07,4,6)); } g.add(shadowed(new THREE.Mesh(mergeGeometries(L),dk)));
+  scene.add(g); return {g,body,head,pos:new THREE.Vector3(-13,0,-59),yaw:.4,hop:1,from:new THREE.Vector3(),to:new THREE.Vector3(-13,0,-59),next:2,peck:0,hy:0,ht:0}; })();
+
+function updateGiants(dt,t,me){
+  // แมว: หันหน้าตามผู้เล่นช้าๆ กะพริบตา หายใจ
+  const w=cat.head.getWorldPosition(new THREE.Vector3()), dx=me.x-w.x, dz=me.z-w.z, a=clampN(Math.atan2(dx,dz)-cat.g.rotation.y,-1.05,1.05), pt=clampN(-Math.atan2(me.y-w.y-1,Math.hypot(dx,dz)),-.35,.6), k=1-Math.exp(-1.6*dt);
+  cat.yaw=lerp(cat.yaw,a,k); cat.pitch=lerp(cat.pitch,pt,k); cat.head.rotation.set(cat.pitch,cat.yaw,Math.sin(t*.35)*.05,'YXZ'); cat.blink-=dt; if(cat.blink<-.42) cat.blink=2.5+Math.random()*4; const c=cat.blink<0?Math.sin(Math.min(1,-cat.blink/.42)*Math.PI):0; cat.lids.forEach(l=>l.rotation.x=lerp(-1.0,1.05,c)); const br=1+Math.sin(t*1.25)*.011; cat.g.scale.set(br,1+Math.sin(t*1.25)*.004,br);
+  // หนู: วิ่ง หยุดดม แล้ววิ่งต่อ
+  wander(mouse,dt,t*1.7+4,8.5,13,[-7,-49]); mouse.place(dt,t); const run=Math.min(1,mouse.speed/5); mouse.gait+=mouse.speed*dt*1.1; mouse.feet.forEach(l=>{ l.rotation.x=Math.sin(mouse.gait*1.1+l.userData.phase)*.85*run; }); mouse.body.rotation.x=(1-run)*Math.sin(t*9)*.014-(1-run)*.05; mouse.body.position.y=.1+Math.abs(Math.sin(mouse.gait*1.1))*.3*run;
+  // นก: กระโดด เอียงคอ จิก
+  const b=bird; b.next-=dt; if(b.hop>=1&&b.next<0){ if(Math.random()<.45){ b.peck=1; b.next=1.1; } else { b.from.copy(b.pos); const an=Math.random()*6.283; b.to.set(-13+Math.cos(an)*6,0,-59+Math.sin(an)*6); b.to.sub(b.from).clampLength(0,6).add(b.from); b.hop=0; b.next=.7+Math.random()*1.4; } b.hy=(Math.random()-.5)*1.5; b.ht=(Math.random()-.5)*.6; }
+  if(b.hop<1){ b.hop=Math.min(1,b.hop+dt*3.2); b.pos.lerpVectors(b.from,b.to,b.hop); b.yaw=angTo(b.yaw,Math.atan2(b.to.x-b.from.x,b.to.z-b.from.z),1-Math.exp(-12*dt)); } b.peck=Math.max(0,b.peck-dt*2.1); const pk=Math.sin(b.peck*Math.PI); b.g.position.set(b.pos.x,HEIGHT(b.pos.x,b.pos.z)+Math.sin(Math.min(1,b.hop)*Math.PI)*2.6,b.pos.z); b.g.rotation.y=b.yaw; b.body.position.set(0,pk*-.6,0); b.body.rotation.x=pk*.85; b.head.rotation.y=angTo(b.head.rotation.y,b.hy*(1-pk),1-Math.exp(-22*dt)); b.head.rotation.z=lerp(b.head.rotation.z,b.ht*(1-pk),1-Math.exp(-22*dt)); b.head.rotation.x=pk*.5;
+}
+
+/* ---------- ตัวเอก: นักสำรวจสวมงอบ ---------- */
+const hero=(()=>{ const g=new THREE.Group(), body=new THREE.Group(); g.add(body); const m=std({roughness:.8}); m.colorNode=vertexColor(); const B=(L,p)=>{ const q=shadowed(new THREE.Mesh(mergeGeometries(L),m)); if(p) q.position.set(...p); body.add(q); return q; };
+  B([part(new THREE.CapsuleGeometry(.25,.34,6,16),'#2f5f6b',{p:[0,.86,0],s:[1,1,.82]}),part(ball(18,14),'#e2a878',{p:[0,1.5,.02],s:[.27,.29,.27]}),part(ball(18,10),'#2a1a12',{p:[0,1.55,-.05],s:[.29,.28,.27]}),part(new THREE.TorusGeometry(.2,.075,8,20),'#c23a2a',{p:[0,1.23,0],r:[Math.PI/2,0,0]}),part(new THREE.CapsuleGeometry(.075,.32,4,8),'#c23a2a',{p:[.14,1.02,-.24],r:[.25,0,.15]}),
+    part(new THREE.CapsuleGeometry(.2,.22,6,14),'#8a5a2c',{p:[0,.93,-.31],s:[1.05,1,.75]}),part(new THREE.CapsuleGeometry(.085,.42,4,10),'#6d8a2c',{p:[0,1.22,-.34],r:[0,0,Math.PI/2]}),part(ball(8,6),EYE,{p:[.1,1.5,.27],s:.035}),part(ball(8,6),EYE,{p:[-.1,1.5,.27],s:.035})]);
+  const hm=std({roughness:.72,side:THREE.DoubleSide}); { const u=uv(); const wv=sin(u.x.mul(190.)).mul(sin(u.y.mul(46.))).mul(.5).add(.5); hm.colorNode=mix(color('#a87a34'),color('#ecca80'),wv).mul(mix(1.,.6,smoothstep(.93,.96,u.y))); hm.emissiveNode=color('#ffb850').mul(U.sunI).mul(backlit(1.6)).mul(.03); } const hat=shadowed(new THREE.Mesh(new THREE.LatheGeometry([[.0,.42],[.13,.41],[.22,.34],[.30,.2],[.48,.08],[.72,-.06],[.76,-.1]].map(a=>new THREE.Vector2(...a)),40),hm)); hat.position.set(0,1.66,0); hat.rotation.x=-.06; body.add(hat);
+  const limbs=[]; for(const s of [1,-1]){ limbs.push(B([part(new THREE.CapsuleGeometry(.095,.36,4,10),'#4c4030',{p:[0,-.26,0]}),part(ball(12,8),'#7a4a24',{p:[0,-.53,.06],s:[.12,.09,.18]})],[.13*s,.62,0]),B([part(new THREE.CapsuleGeometry(.07,.34,4,10),'#2f5f6b',{p:[0,-.2,0]}),part(ball(10,8),'#e2a878',{p:[0,-.44,0],s:.075})],[.29*s,1.08,0])); limbs.at(-1).rotation.z=.16*s; }
+  scene.add(g); return {g,body,limbs}; })();
+
+/* ---------- ละอองเกสร + หิ่งห้อย ---------- */
+{ const mk=(n,box,sz,node,op)=>{ const m=new THREE.SpriteNodeMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false}); const i=instanceIndex, r=k=>hash(i.add(k*3571)); const c=vec3(uCam.x,0,uCam.z); const base=vec3(r(1),r(2),r(3)).mul(box); const drift=vec3(sin(time.mul(.23).add(r(4).mul(40.))).mul(3.).add(time.mul(.5)),sin(time.mul(.31).add(r(5).mul(40.))).mul(1.6),cos(time.mul(.19).add(r(6).mul(40.))).mul(3.)); const q=base.add(drift).sub(vec3(c.x,0,c.z)); m.positionNode=vec3(q.x.mod(box.x),q.y,q.z.mod(box.z)).sub(vec3(box.x.mul?box.x.mul(.5):box.x/2,0,box.z.mul?box.z.mul(.5):box.z/2)).add(vec3(c.x,-2,c.z)); m.scaleNode=r(7).mul(sz).add(sz*.35); const d=length(uv().sub(.5)); m.colorNode=node(r).mul(smoothstep(.5,.0,d).pow(2)); m.opacityNode=op(r); const s=new THREE.Sprite(m); s.count=n; s.frustumCulled=false; scene.add(s); };
+  mk(420,vec3(74,22,74),.11,r=>U.glow.mul(2.6).mul(backlit(1.4).add(.12)),r=>float(1).sub(U.night.mul(.8)));
+  mk(260,vec3(70,15,70),.95,r=>mix(color('#d6ff3c'),color('#ffd84a'),varying(r(8))).mul(8.),r=>varying(pow(max(sin(time.mul(r(9).mul(.9).add(.5)).add(r(10).mul(30.))),0),3.)).mul(U.night)); }
+
+/* ---------- post ---------- */
+const post=new THREE.RenderPipeline(renderer), sp=pass(scene,camera), uFocus=uniform(9), uRange=uniform(15), uBokeh=uniform(2.2);
+{ const col=sp.getTextureNode(), d=dof(col,sp.getViewZNode(),uFocus,uRange,uBokeh); let c=d.add(bloom(d,.34,.65,.95)).rgb; const l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,mix(1.16,1.1,U.night)).max(0); c=pow(c.div(.18),vec3(1.16)).mul(.18); const v=length(screenUV.sub(.5).mul(vec2(1.05,.95))); c=c.mul(smoothstep(.98,.32,v).mul(.42).add(.58)).mul(U.exp); post.outputNode=vec4(c,1); }
+
+/* ---------- input ---------- */
+const keys={}, cam={yaw:.12,pitch:.2,dist:7.8,auto:0}; let mode='title', riding=false, T0=0, night=0, nightT=0, clean=false;
+addEventListener('keydown',e=>{ if(e.metaKey||e.ctrlKey) return; keys[e.code]=true; if(mode!=='play') return; if(e.code==='Space') e.preventDefault(); if(e.repeat) return; if(e.code==='KeyE') toggleRide(); if(e.code==='KeyT') nightT=1-nightT; if(e.code==='KeyH') document.body.classList.toggle('clean'); });
+addEventListener('keyup',e=>keys[e.code]=false); addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
+renderer.domElement.addEventListener('pointerdown',e=>renderer.domElement.setPointerCapture(e.pointerId));
+renderer.domElement.addEventListener('pointermove',e=>{ if(!e.buttons||mode!=='play') return; cam.yaw-=e.movementX*.005; cam.pitch=clampN(cam.pitch+e.movementY*.004,-.35,1.2); cam.auto=1.4; });
+addEventListener('wheel',e=>{ cam.dist=clampN(cam.dist*Math.exp(e.deltaY*.001),3.6,24); },{passive:true});
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+/* ---------- สมุดบันทึก ---------- */
+const INFO={ lady:['เต่าทอง','Coccinellidae','พาหนะบินตัวแรก บินช้าแต่นิ่ง <b>กด E เพื่อขึ้นขี่</b>'], ant:['มดแดง','Oecophylla smaragdina','เดินตามขบวนไปจะถึงรังใบไม้ <b>ช่วยขนของได้ทั้งฝูง</b>'], rhino:['ด้วงกว่าง','Xylotrupes gideon','แรงเยอะที่สุดในสวน <b>ดันก้อนหินและกิ่งไม้ที่ขวางทาง</b>'], jewel:['แมลงทับ','Sternocera aequisignata','ปีกเหลือบเปลี่ยนสีตามมุมมอง <b>สะท้อนแสงไปยังจุดที่มืด</b>'], snail:['หอยทาก','Achatina fulica','ไม่ใช่แมลง แต่เป็นเพื่อนบ้าน <b>ทิ้งทางเมือกให้ปีนผนังได้</b>'], butterfly:['ผีเสื้อหนอนใบรัก','Danaus chrysippus','รู้ว่าดอกไหนกำลังบาน <b>นำทางไปหาของหายาก</b>'], bee:['ผึ้ง','Apis cerana','เต้นบอกทิศของน้ำหวาน <b>เติมจุดหมายบนแผนที่</b>'], dragonfly:['แมลงปอบ้าน','Crocothemis servilia','เร็วที่สุดบนฟ้า <b>พาหนะบินช่วงท้ายเกม</b>'], cat:['แมวส้ม','Felis catus','ยักษ์ประจำสวน เมื่อมันจ้อง ให้หยุดนิ่งหรือหลบใต้ใบไม้ <b>สนิทกันแล้วขึ้นขี่หลังได้</b>'], mouse:['หนูหริ่ง','Mus musculus','เจ้าของอุโมงค์ลัดทั่วสวน <b>แลกของกับเมล็ดพืช</b>'], bird:['นกกางเขนบ้าน','Copsychus saularis','เงาที่พาดผ่านคือสัญญาณให้หลบ <b>ขนที่ร่วงใช้ทำเครื่องร่อน</b>'], firefly:['หิ่งห้อย','Lampyridae','ออกมาเฉพาะกลางคืน <b>ส่องทางในโพรงใต้ดิน</b>'] };
+const found=new Set(), $=id=>document.getElementById(id); let cardT=0; const count=()=>$('count').textContent=`สมุดบันทึก ${found.size} / ${Object.keys(INFO).length}`; count();
+function discover(id){ if(found.has(id)||cardT>5) return; found.add(id); count(); const [n,l,d]=INFO[id]; $('card').innerHTML=`<h2>${n}</h2><i>${l}</i><p>${d}</p>`; $('card').classList.add('on'); cardT=6.5; }
+
+/* ---------- update ---------- */
+const pl={p:new THREE.Vector3(0,HEIGHT(0,3),3),v:new THREE.Vector3(),yaw:Math.PI,ground:true,gait:0}, tmp=new THREE.Vector3(), foc=new THREE.Vector3(), look=new THREE.Vector3(0,3,-6);
+function toggleRide(){ if(riding){ riding=false; pl.p.copy(lady.pos).add(tmp.set(2.6,0,0)); pl.v.set(0,0,0); pl.ground=false; } else if(pl.p.distanceTo(lady.pos)<6.5) riding=true; }
+const angTo=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
+function wander(b,dt,t,sp,rad,home){ const h=home, d=Math.hypot(b.pos.x-h[0],b.pos.z-h[1]); let w=b.yaw+Math.sin(t*.4+h[0])*.4*dt; if(d>rad) w=angTo(b.yaw,Math.atan2(h[0]-b.pos.x,h[1]-b.pos.z),dt*1.2); b.yaw=w; const go=Math.sin(t*.23+h[1])>-.35; b.speed=lerp(b.speed,go?sp:0,dt*2); b.pos.x+=Math.sin(b.yaw)*b.speed*dt; b.pos.z+=Math.cos(b.yaw)*b.speed*dt; }
+function flap(b,t,f,a,o=0){ b.wings.forEach(w=>{ const s=w.userData.s; w.rotation.z=s*(o+Math.sin(t*f)*a); }); }
+function step(dt,t){
+  let ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0), iz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0); if(mode!=='play') ix=iz=0;
+  const mag=Math.hypot(ix,iz), fx=-Math.sin(cam.yaw), fz=-Math.cos(cam.yaw), dx=(fx*iz-fz*ix)/(mag||1), dz=(fz*iz+fx*ix)/(mag||1), run=keys.ShiftLeft||keys.ShiftRight;
+  if(riding){ const sp=mag?(run?21:12):0, k=1-Math.exp(-2.6*dt); pl.v.x=lerp(pl.v.x,dx*sp,k); pl.v.z=lerp(pl.v.z,dz*sp,k); pl.v.y=lerp(pl.v.y,((keys.Space?1:0)-(keys.KeyC?1:0))*9,k); lady.pos.addScaledVector(pl.v,dt); lady.pos.x=clampN(lady.pos.x,-85,85); lady.pos.z=clampN(lady.pos.z,-130,45); const g=HEIGHT(lady.pos.x,lady.pos.z); if(lady.pos.y<g+2.2) lady.pos.y=lerp(lady.pos.y,g+2.2,1-Math.exp(-5*dt)); lady.pos.y=Math.min(lady.pos.y,g+48); lady.pos.y+=Math.sin(t*2.4)*.35*dt; if(mag) lady.yaw=angTo(lady.yaw,Math.atan2(dx,dz),1-Math.exp(-4*dt)); lady.fly=1; pl.yaw=lady.yaw; lady.speed=0; }
+  else { const wet=Math.hypot(pl.p.x-PUDDLE.x,pl.p.z-PUDDLE.z)<PUDDLE.r*.9, sp=(run?9.5:5.2)*(wet?.55:1), k=1-Math.exp(-(pl.ground?11:3)*dt); pl.v.x=lerp(pl.v.x,mag?dx*sp:0,k); pl.v.z=lerp(pl.v.z,mag?dz*sp:0,k); pl.v.y-=30*dt; if(pl.ground&&keys.Space&&mode==='play'){ pl.v.y=12.5; pl.ground=false; } pl.p.addScaledVector(pl.v,dt); pl.p.x=clampN(pl.p.x,-85,85); pl.p.z=clampN(pl.p.z,-130,45);
+    const push=(x,z,r)=>{ const a=pl.p.x-x,b=pl.p.z-z,l=Math.hypot(a,b)||.01; if(l<r){ pl.p.x=x+a/l*r; pl.p.z=z+b/l*r; } }; for(const [x,z,r] of ROCKS) if(pl.p.y<HEIGHT(x,z)+r) push(x,z,r+.3); push(lady.pos.x,lady.pos.z,2.9); push(rhino.pos.x,rhino.pos.z,4.4); push(snail.pos.x,snail.pos.z,3.4); push(jewel.pos.x,jewel.pos.z,2.4); push(mouse.pos.x,mouse.pos.z,3.2); push(bird.pos.x,bird.pos.z,2.6); push(cat.g.position.x,cat.g.position.z,21);
+    const g=HEIGHT(pl.p.x,pl.p.z); if(pl.p.y<=g){ pl.p.y=g; pl.v.y=0; pl.ground=true; } else if(pl.ground&&pl.v.y<=0) pl.p.y=Math.max(g,pl.p.y-12*dt); if(mag) pl.yaw=angTo(pl.yaw,Math.atan2(dx,dz),1-Math.exp(-11*dt));
+    if(lady.fly){ const gy=HEIGHT(lady.pos.x,lady.pos.z); lady.pos.y=Math.max(gy,lady.pos.y-6*dt); if(lady.pos.y<=gy+.02) lady.fly=0; } }
+  // เต่าทอง
+  lady.open=lerp(lady.open,lady.fly?1:0,1-Math.exp(-7*dt)); lady.el.forEach(e=>{ const s=e.userData.s,o=lady.open; e.rotation.set(.62*o,-s*.78*o,s*.3*o,'YXZ'); }); lady.wings.forEach(w=>{ w.visible=lady.open>.15; w.rotation.set(-(.12+Math.sin(t*88)*.55),w.userData.s*lerp(2.9,1.85,lady.open),0); }); lady.place(dt,t); lady.body.rotation.x=lerp(lady.body.rotation.x,riding?clampN(Math.hypot(pl.v.x,pl.v.z)*.011,0,.2):0,1-Math.exp(-5*dt));
+  // ผู้เล่น
+  const sp2=Math.hypot(pl.v.x,pl.v.z); hero.g.rotation.order='YXZ'; if(riding){ hero.g.position.set(0,1.62,.55).applyQuaternion(lady.g.quaternion).multiplyScalar(1).add(lady.g.position); hero.g.quaternion.copy(lady.g.quaternion); hero.limbs.forEach((l,i)=>{ l.rotation.x=i%2? -1.05:-1.35; if(i%2===0) l.rotation.z=(i?-1:1)*.55; }); hero.body.position.y=-.52; }
+  else { hero.g.position.copy(pl.p); hero.g.rotation.set(0,pl.yaw,0); pl.gait+=sp2*dt*2.5; const a=Math.min(1,sp2/5)*.85; hero.limbs.forEach((l,i)=>{ const q=[0,Math.PI,Math.PI,0][i]; l.rotation.x=pl.ground?Math.sin(pl.gait+q)*a:(i%2?-1.9:.35*(i?1:-1)); if(i%2===0) l.rotation.z=0; }); hero.body.position.y=.05+Math.abs(Math.sin(pl.gait))*.07*a+Math.sin(t*2)*.008; hero.body.rotation.x=a*.12; } if(riding) hero.body.rotation.x=.1;
+  // ตัวอื่น
+  wander(rhino,dt,t,1.1,4.5,[-18,-30]); rhino.place(dt,t); wander(jewel,dt,t+9,1.5,5,[5,-62]); jewel.place(dt,t); snail.yaw=1.2+Math.sin(t*.05)*.4; snail.pos.x+=Math.sin(snail.yaw)*.12*dt; snail.place(dt,t); snail.body.scale.z=1+.035*Math.sin(t*1.4); dragon.n.copy(UP); dragon.place(dt,t); dragon.wings.forEach(w=>{ w.rotation.x=.08-Math.sin(t*.9)*.08; });
+  for(const b of flies){ const q=t*.32+b.k*2.1, px=b.c[0]+Math.sin(q)*8+Math.sin(q*2.7)*2, pz=b.c[1]+Math.cos(q*.8)*8; b.yaw=angTo(b.yaw,Math.atan2(px-b.pos.x,pz-b.pos.z),dt*3); b.pos.set(px,HEIGHT(px,pz)+9.5+Math.sin(q*3.1)*2.4+Math.sin(t*9+b.k)*.22,pz); b.place(dt,t); flap(b,t+b.k,9.5,.95,.32); }
+  for(const b of bees){ const [x,y,z]=b.f, q=t*.8+b.k*2, r=2.1+Math.sin(t*.5+b.k); b.pos.set(x+Math.cos(q)*r,y+1.3+Math.sin(q*2.3)*.5,z+Math.sin(q)*r); b.yaw=Math.atan2(x-b.pos.x,z-b.pos.z); b.place(dt,t); b.wings.forEach(w=>{ w.rotation.set(-(.2+Math.sin(t*120+b.k)*.6),w.userData.s*1.75,0); }); }
+  updateAnts(t); const me=riding?lady.pos:pl.p; updateGiants(dt,t,me); updateMimosa(me.x,me.z,me.y,dt);
+  if(mode==='play'){ const near=(b,r)=>b.g.position.distanceTo(me)<r; if(near(lady,6.5)) discover('lady'); if(near(rhino,11)) discover('rhino'); if(near(jewel,9)) discover('jewel'); if(near(snail,9)) discover('snail'); if(near(dragon,13)) discover('dragonfly'); if(flies.some(b=>near(b,10))) discover('butterfly'); if(bees.some(b=>near(b,8))) discover('bee'); if(t-T0>3&&antPos.some(a=>Math.hypot(a[0]-me.x,a[1]-me.z)<3)&&me.y<HEIGHT(me.x,me.z)+5) discover('ant'); if(night>.8) discover('firefly'); if(me.distanceTo(cat.g.position)<72) discover('cat'); if(near(mouse,15)) discover('mouse'); if(me.distanceTo(bird.g.position)<24) discover('bird'); $('prompt').textContent=!riding&&pl.p.distanceTo(lady.pos)<6.5?'กด E เพื่อขึ้นขี่เต่าทอง':''; }
+  if(cardT>0&&(cardT-=dt)<=0) $('card').classList.remove('on');
+  // กล้อง
+  foc.copy(me); foc.y+=riding?2.6:1.55; uPlayer.value.copy(me); lamp.position.set(foc.x+Math.sin(pl.yaw+2.1)*1.1,foc.y+.9,foc.z+Math.cos(pl.yaw+2.1)*1.1); lamp.intensity=night*(34+Math.sin(t*3)*4); const target=tmp;
+  if(mode==='title'){ const a=t*.035; target.set(pl.p.x-.9+Math.sin(a*2)*.5,0,pl.p.z+7.6); target.y=HEIGHT(target.x,target.z)+2.3+Math.sin(a*3)*.15; camera.position.lerp(target,t<.2?1:1-Math.exp(-2*dt)); look.set(-1.4,HEIGHT(0,-6)+5.1,-8); camera.lookAt(look); }
+  else { cam.auto-=dt; if(mag&&cam.auto<=0&&iz>=0) cam.yaw=angTo(cam.yaw,pl.yaw+Math.PI,1-Math.exp(-1.3*dt)); const D=cam.dist*(riding?1.75:1), cp=Math.cos(cam.pitch); target.set(foc.x+Math.sin(cam.yaw)*cp*D,foc.y+Math.sin(cam.pitch)*D,foc.z+Math.cos(cam.yaw)*cp*D); target.y=Math.max(target.y,HEIGHT(target.x,target.z)+.75); camera.position.lerp(target,1-Math.exp(-9*dt)); look.lerp(foc,1-Math.exp(-14*dt)); camera.lookAt(look); }
+  if(window.__game?.free){ const [p,q]=window.__game.free; camera.position.set(...p); camera.lookAt(foc.set(...q)); }
+  uCam.value.copy(camera.position); const fd=camera.position.distanceTo(foc); uFocus.value=lerp(uFocus.value,fd,1-Math.exp(-6*dt)); uRange.value=riding?34+Math.max(0,me.y)*1.2:15; sky.position.copy(camera.position);
+  // เวลา
+  if(night!==nightT){ night=clampN(night+Math.sign(nightT-night)*dt/2.6,0,1); applyPreset(night*night*(3-2*night)); scene.environment=ENV[night>.5?1:0]; }
+  const dip=.35+.65*Math.abs(night*2-1); scene.environmentIntensity=U.env.value*dip; sun.color.copy(U.sunC.value); sun.intensity=U.sunI.value*dip; const tx=46*2/QS.shadow*8; sun.target.position.set(Math.round((camera.position.x*.4+foc.x*.6)/tx)*tx,foc.y,Math.round((foc.z-14*Math.cos(cam.yaw))/tx)*tx); sun.position.copy(sun.target.position).addScaledVector(U.sun.value,150);
+  for(const f of LOD) f();
+}
+
+/* ---------- loop ---------- */
+const gpu=Q.has('gpu')?new THREE.GPUTimer(renderer):null; let busy=false, last=performance.now(), acc=[], gms=[], tAbs=0, slow=0;
+function frame(now){ const raw=now-last; last=now; const dt=Math.min(raw/1000,.05); tAbs+=dt; step(dt,tAbs); const meas=gpu&&!busy; if(meas) gpu.begin(); post.render(); if(meas){ busy=true; gpu.end().then(r=>{ busy=false; if(r){ gms.push(r.delta); if(gms.length>90) gms.shift(); } }); }
+  acc.push(raw); if(acc.length>90) acc.shift(); if(raw<200) slow=lerp(slow,raw,.03); if(slow>27&&tAbs>5&&dpr>.75){ dpr=Math.max(.75,dpr*.85); renderer.setPixelRatio(dpr); slow=16; }
+  if(gpu&&Math.random()<.05){ const md=a=>[...a].sort((x,y)=>x-y)[a.length>>1]||0; window.__perf={backend:renderer.backend.isWebGPUBackend?'WebGPU':'WebGL2',frame:+md(acc).toFixed(1),gpu:+md(gms).toFixed(2),calls:renderer.info.render.drawCalls,tris:renderer.info.render.triangles,dpr,size:[renderer.domElement.width,renderer.domElement.height],...window.__stat}; $('gpu').textContent=JSON.stringify(window.__perf,null,1); } }
+window.__game={cat,mouse,bird,cam,pl,lady,step,keys,camera,uFocus,uRange,uBokeh,U,scene,renderer,setNight:v=>nightT=v,play(){ mode='play'; T0=tAbs; document.body.classList.add('play'); $('title').classList.add('off'); }};
+applyPreset(0); step(.016,0);
+renderer.setAnimationLoop(frame);
+$('start').disabled=false; $('start').textContent='เริ่มสำรวจ'; $('start').onclick=e=>{ window.__game.play(); e.target.blur(); };
+</script>
+</body>
+</html>

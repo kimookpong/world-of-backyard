@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ESNext", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "strict": true, "noUnusedLocals": true, "noFallthroughCasesInSwitch": true, "skipLibCheck": true, "noEmit": true,
+    "allowJs": true, "checkJs": false, "types": ["vite/client"]
+  },
+  "include": ["src", "tests"]
+}
