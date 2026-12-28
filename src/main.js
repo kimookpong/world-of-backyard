@@ -46,7 +46,8 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 /* ---------- สถานะ ---------- */
 let st = freshSave();
-let mode = 'title'; // title | play | cut
+let mode = 'title', // title | play | cut
+  greet = 1;
 let move = 'foot'; // foot | spring | lady | cat
 const settings = { quality, volume: 0.7, ...JSON.parse(localStorage.getItem('wob.settings') || '{}') };
 const world = new World();
@@ -557,7 +558,7 @@ function throwPebble() {
     pebble.v.set((pit.x - pebble.p.x) / T, up, (pit.z - pebble.p.z) / T);
   }
   pebbleMesh.visible = true;
-  hero.poke = 0.8;
+  hero.toss = 1;
 }
 
 /* ---------- สองโลก: สวนกับรังมด แสดงทีละโลก ---------- */
@@ -780,10 +781,10 @@ const foc = V(),
 function moveCamera(dt, t, inp) {
   if (mode === 'title') {
     const a = t * 0.035;
-    tgt.set(-0.9 + Math.sin(a * 2) * 0.5, 0, W.SPAWN[1] + 7.6);
-    tgt.y = heightAt(tgt.x, tgt.z) + 2.3 + Math.sin(a * 3) * 0.15;
+    tgt.set(-0.7 + Math.sin(a * 2) * 0.4, 0, W.SPAWN[1] + 5.4);
+    tgt.y = heightAt(tgt.x, tgt.z) + 1.75 + Math.sin(a * 3) * 0.1;
     camera.position.lerp(tgt, t < 0.2 ? 1 : damp(2, dt));
-    look.set(-1.4, heightAt(0, -6) + 5.1, -8);
+    look.set(-3.3, heightAt(0, -6) + 3.6, -8);
   } else if (cut?.stage === 'nest') {
     nest.cutCamera(cut, tgt, foc);
     camera.position.lerp(tgt, damp(2.5, dt));
@@ -1115,7 +1116,9 @@ function step(dt, t) {
     hero.animate(dt, t, 'ride', 0);
   } else {
     hero.g.position.copy(p);
-    hero.g.rotation.set(0, mode === 'title' ? Math.PI : cut && !below ? W.POT.yaw : pl.yaw, 0);
+    // หน้าเปิดเกมหันมาทักคนเล่น พอเริ่มแล้วค่อยหมุนตัวกลับไปทางเดิน
+    greet = mode === 'title' ? 1 : greet * Math.exp(-5 * dt);
+    hero.g.rotation.set(0, (mode === 'title' ? Math.PI : cut && !below ? W.POT.yaw : pl.yaw) - 3.35 * greet, 0);
     const glide = !pl.ground && keys.Space && st.tools.includes('glider') && pl.v.y < 0;
     hero.animate(
       dt,
@@ -1257,10 +1260,13 @@ function step(dt, t) {
   const atCamp = !lit && st.camp && Math.hypot(p.x - st.camp.x, p.z - st.camp.z) < 40;
   if (atCamp)
     lamp.position.set(st.camp.x + Math.sin(st.camp.yaw) * 2.2, X.camp.position.y + 2, st.camp.z + Math.cos(st.camp.yaw) * 2.2);
-  else lamp.position.set(p.x + Math.sin(pl.yaw + 0.6) * 1.2, p.y + 1.7, p.z + Math.cos(pl.yaw + 0.6) * 1.2);
+  // ห่างจากหน้าพอให้พื้นสว่างแต่หน้าไม่ขาวโพลน
+  else lamp.position.set(p.x + Math.sin(pl.yaw - 0.7) * 2.8, p.y + 2.3, p.z + Math.cos(pl.yaw - 0.7) * 2.8);
   if (beam) lamp.position.copy(X.lightSpot.position).y += 1.6;
+  // ไฟอ่อนส่องหน้าตัวเอกในหน้าเปิดเกม
+  if (mode === 'title') lamp.position.set(p.x + 1.6, p.y + 2.1, p.z + 3);
   lamp.intensity =
-    (below ? (lit ? 42 : 9) : lit ? lerp(6, 46, night) : atCamp ? 34 * night : potted ? 10 : 5 * night) *
+    (below ? (lit ? 42 : 9) : mode === 'title' ? 11 : lit ? lerp(6, 46, night) : atCamp ? 34 * night : potted ? 10 : 5 * night) *
     (1 + Math.sin(t * 7) * 0.04);
   if (below) return;
   for (const f of LOD) f();

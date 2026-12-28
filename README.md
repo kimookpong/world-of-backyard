@@ -33,8 +33,19 @@ npm run dev
 | `src/world` | แผนที่ ตำแหน่งของ และการชน |
 | `src/game` | เอาตัวรอด สัญญาณ และเนื้อเรื่อง (ไม่พึ่งภาพ ทดสอบได้) |
 | `src/creatures` | สมองของสัตว์ และการขยับตัว |
-| `src/gfx` | ภาพทั้งหมด สร้างด้วยโค้ด |
+| `src/gfx` | ภาพทั้งหมด สร้างด้วยโค้ด ยกเว้นตัวเอกที่โหลดจาก `src/assets/hero` |
+| `tools/hero` | สคริปต์ปั้นตัวเอกใน Blender (ดูวิธีใช้ข้างล่าง) |
 | `src/ui`, `src/core` | หน้าจอ เสียง และบันทึกเกม |
+
+### ปั้นตัวเอกใหม่
+
+แก้ทรง สี หรือลายใน `tools/hero/parts.py` และ `hair.py` แล้วสั่ง (ต้องมี Blender 5.2)
+
+```
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/hero/build.py -- export src/assets/hero
+```
+
+ใช้ `-- preview ภาพ.png` แทนเพื่อดูภาพอย่างเดียวโดยไม่แตะไฟล์ของเกม
 
 พารามิเตอร์ช่วยทดสอบ: `?q=low|mid|high`, `?webgl=1`, `?off=shadow,dof,bloom,fur,grass`, `?debug=1`
 

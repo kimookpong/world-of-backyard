@@ -51,7 +51,7 @@ body > canvas {
   align-items: flex-start;
   padding: clamp(24px, 6vw, 84px);
   transition: opacity 0.9s;
-  background: linear-gradient(180deg, transparent 40%, rgba(18, 22, 8, 0.66));
+  background: radial-gradient(90% 120% at 0% 100%, rgba(18, 22, 8, 0.78), transparent 62%);
 }
 #title.off {
   opacity: 0;

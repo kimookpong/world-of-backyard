@@ -179,7 +179,7 @@ export function createNest(g) {
   function talkQueen() {
     const f = flags();
     if (!f.queen) return ui.talk('ราชินีมด', QUEEN_ASK, () => won('queen', 'ราชินีขอสามอย่าง ทำอันไหนก่อนก็ได้'));
-    if (f.repaired) return ui.talk('ราชินีมด', ['ไปเถิด หลานของเด็กใส่งอบ แสงแรกรอเจ้าอยู่บนยอดมะม่วง']);
+    if (f.repaired) return ui.talk('ราชินีมด', ['ไปเถิด หลานของเด็กใส่หมวกฟาง แสงแรกรอเจ้าอยู่บนยอดมะม่วง']);
     if (!(f.honey && f.glow && f.amber)) return ui.talk('ราชินีมด', QUEEN_WAIT);
     repair();
   }
@@ -302,7 +302,7 @@ export function createNest(g) {
           sfx.marble();
           ui.toast('ดอกเห็ดบานแล้ว ต้องปลุกให้ครบสามดอกก่อนมันหุบ');
         }
-        if (b === 'bloom') won('glow', 'สวนเห็ดสว่างทั้งห้อง ละอองแสงติดเต็มงอบ');
+        if (b === 'bloom') won('glow', 'สวนเห็ดสว่างทั้งห้อง ละอองแสงติดเต็มหมวก');
         for (const a of lions) {
           const e = a.update(sig, me, dt);
           if (e === 'awake') {
