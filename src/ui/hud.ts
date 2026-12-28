@@ -150,7 +150,7 @@ $('talk').onclick = () => {
 };
 
 /* ---------- เป้ ---------- */
-export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void) {
+export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void, onDress: () => void) {
   const d = $<HTMLDialogElement>('bag');
   const draw = () => {
     d.innerHTML = `<h2>เป้</h2><div class="items">${(Object.keys(NAMES) as (keyof Bag)[]).map((k) => `<span>${NAMES[k]} <b>${bag[k]}/${LIMIT[k]}</b></span>`).join('')}</div><h3>ประดิษฐ์</h3>${(
@@ -163,7 +163,7 @@ export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void) {
             .join(' + ');
         return `<div class="recipe"><div>${TOOLS[c][0]}<small>${TOOLS[c][1]}</small><small>${need}</small></div><button data-c="${c}" ${own || !canCraft(bag, c) ? 'disabled' : ''}>${own ? 'มีแล้ว' : c === 'camp' ? 'สร้างตรงนี้' : 'ทำ'}</button></div>`;
       })
-      .join('')}<div class="foot"><button class="quiet" data-x>ปิด</button></div>`;
+      .join('')}<div class="foot"><button data-dress>แต่งตัว</button><button class="quiet" data-x>ปิด</button></div>`;
   };
   draw();
   d.onclick = (e) => {
@@ -173,6 +173,10 @@ export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void) {
       if (d.open) draw();
     }
     if (b?.hasAttribute('data-x')) d.close();
+    if (b?.hasAttribute('data-dress')) {
+      d.close();
+      onDress();
+    }
   };
   d.showModal();
 }
@@ -194,7 +198,7 @@ const KEYS: [string, string][] = [
   ['H', 'ฟังสวน ให้เกสรลอยนำทาง'],
   ['1 2', 'กิน ดื่ม'],
   ['M', 'แผนที่ใหญ่'],
-  ['Tab', 'เป้และประดิษฐ์'],
+  ['Tab', 'เป้ ประดิษฐ์ และแต่งตัว'],
 ];
 export function openPause(o: {
   found: string[];

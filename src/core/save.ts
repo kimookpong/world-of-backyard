@@ -1,5 +1,6 @@
 import { emptyBag, freshBody, type Bag, type Body, type Craft } from '../game/survival';
 import { freshFlags, type Flags } from '../game/story';
+import { cleanOutfit, freshOutfit, type Outfit } from '../game/outfit';
 import { SPAWN, type XZ } from '../world/terrain';
 
 export const SAVE_KEY = 'wob.save',
@@ -20,6 +21,7 @@ export interface Save {
   found: string[];
   flags: Flags;
   shards: number[];
+  outfit: Outfit;
 }
 export const freshSave = (): Save => ({
   v: SAVE_VERSION,
@@ -36,6 +38,7 @@ export const freshSave = (): Save => ({
   found: [],
   flags: freshFlags(),
   shards: [],
+  outfit: freshOutfit(),
 });
 /** เซฟที่เสียหรือคนละรุ่นจะถูกมองว่าไม่มี */
 export function parseSave(raw: string | null): Save | null {
@@ -44,7 +47,14 @@ export function parseSave(raw: string | null): Save | null {
     const s = JSON.parse(raw) as Partial<Save>;
     if (s.v !== SAVE_VERSION || !Array.isArray(s.pos) || !s.pos.every(Number.isFinite)) return null;
     const f = freshSave();
-    return { ...f, ...s, body: { ...f.body, ...s.body }, bag: { ...f.bag, ...s.bag }, flags: { ...f.flags, ...s.flags } } as Save;
+    return {
+      ...f,
+      ...s,
+      body: { ...f.body, ...s.body },
+      bag: { ...f.bag, ...s.bag },
+      flags: { ...f.flags, ...s.flags },
+      outfit: cleanOutfit(s.outfit),
+    } as Save;
   } catch {
     return null;
   }

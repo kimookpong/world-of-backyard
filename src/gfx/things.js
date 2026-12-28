@@ -66,7 +66,7 @@ const haloM = new THREE.SpriteNodeMaterial({
     .mul(smoothstep(0.5, 0.05, d).pow(2))
     .mul(sin(time.mul(2.2)).mul(0.12).add(0.15));
 }
-const halo = (o, y, s) => {
+export const halo = (o, y, s) => {
   const h = new THREE.Sprite(haloM);
   h.position.y = y;
   h.scale.setScalar(s);
@@ -835,9 +835,9 @@ const uFrom = uniform(new THREE.Vector3()),
 }
 let guideT = 0;
 export const guide = (sec = 7) => (guideT = sec);
-export function updateGuide(dt, p, to) {
+export function updateGuide(dt, p, to, hush = false) {
   guideT = to ? Math.max(0, guideT - dt) : 0;
-  uShow.value += ((guideT > 0 ? 1 : 0) - uShow.value) * (1 - Math.exp(-3 * dt));
+  uShow.value += ((guideT > 0 && !hush ? 1 : 0) - uShow.value) * (1 - Math.exp(-(hush ? 9 : 3) * dt));
   if (!to) return;
   const dx = to[0] - p.x,
     dz = to[1] - p.z,

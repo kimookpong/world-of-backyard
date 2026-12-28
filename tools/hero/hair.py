@@ -12,6 +12,11 @@ def lock(a0, e0, a1, e1, w, th, lift=0.0, tip=0.0, curl=0.0, n=14, m=8, seed=0, 
     d = np.stack([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)], 1)
     c = HC + d * HR * (1 + lift_t)[:, None] / np.sqrt((d ** 2).sum(1))[:, None]
     c[:, 0] += curl * t ** 3
+    return loft(c, d, t, w, th, m, seed)
+
+def loft(c, d, t, w, th, m, seed):
+    """ขึงแถบผมตามแนวเส้น c ที่มีด้านนอกหันไปทาง d"""
+    n = len(c)
     tan = np.gradient(c, axis=0); tan /= np.linalg.norm(tan, axis=1)[:, None]
     nor = d - (d * tan).sum(1)[:, None] * tan; nor /= np.linalg.norm(nor, axis=1)[:, None]
     bi = np.cross(tan, nor)
@@ -36,10 +41,15 @@ def lock(a0, e0, a1, e1, w, th, lift=0.0, tip=0.0, curl=0.0, n=14, m=8, seed=0, 
     q[:, 1] = np.minimum(q[:, 1], 0.12)
     return q @ HATR.T + HATC, F, np.array(U)
 
-def locks():
+PART = 0.42  # แสกอยู่ค่อนไปทางซ้ายของตัว
+def bag(start):
     L = []
-    add = lambda *a, **k: L.append(lock(*a, seed=len(L), **k))
-    part = 0.42  # แสกอยู่ค่อนไปทางซ้ายของตัว
+    return L, lambda *a, f=lock, **k: L.append(f(*a, seed=start + len(L), **k))
+
+def front():
+    """หน้าม้าและจอน ใช้ร่วมกันทุกทรง"""
+    L, add = bag(0)
+    part = PART
     # ชั้นล่างของหน้าม้า: แผ่นกว้างซ้อนกัน ปัดจากแสกไปทางขวา
     for i, (a, e) in enumerate([(-1.08, -0.3), (-0.88, -0.24), (-0.68, -0.13), (-0.5, -0.17), (-0.31, -0.06), (-0.13, -0.1), (0.05, 0.02), (0.18, 0.1)]):
         add(part - 0.07 * i * 0.6, 1.0, a, e, 0.094, 0.022, lift=0.05 + 0.014 * (i % 2), e_mid=0.3, tip=0.02)
@@ -57,6 +67,12 @@ def locks():
             add(s * 0.95, 0.85, s * a, e, w, 0.017, lift=0.05 + 0.018 * k, tip=0.03, e_mid=0.1)
         for k, (a0, a, e, w) in enumerate([(1.2, 1.52, -0.05, 0.06), (1.5, 1.82, -0.1, 0.06), (1.35, 1.7, 0.02, 0.055)]):
             add(s * a0, 0.85, s * a, e, w, 0.018, lift=0.065 + 0.015 * k, tip=0.08, e_mid=0.08)
+    return L
+
+def short():
+    """ด้านหลังสั้นฟู"""
+    L, add = bag(30)
+    for s in (1, -1):
         # ปอยยาวหลังหู งอนออกข้างคอ
         for k, (a, e, w, c) in enumerate([(2.02, -1.0, 0.055, 0.07), (2.2, -1.12, 0.055, 0.045), (1.95, -0.82, 0.042, 0.075), (2.36, -0.98, 0.05, 0.05)]):
             add(s * (a - 0.1), 0.6, s * a, e, w, 0.02, lift=0.04 + 0.02 * k, tip=0.14, curl=s * c, e_mid=0.04)
@@ -71,6 +87,47 @@ def locks():
         a = 1.98 + (2 * np.pi - 3.96) * i / 8
         add(a, 0.78, a - 0.24 * np.sin(i * 1.3), -0.5 + 0.16 * np.sin(i * 2.7), 0.06, 0.017, lift=0.09, tip=0.18, curl=0.02 * np.sin(a))
     return L
+
+def braided():
+    """ด้านหลังหวีเรียบแสกกลาง รวบไปหาเปียสองข้าง"""
+    L, add = bag(70)
+    for s in (1, -1):
+        for i in range(7):
+            u = i / 6
+            add(s * (np.pi - 0.02 - 0.16 * u), 0.95 - 1.5 * u, s * (1.95 - 0.12 * u), -0.42 - 0.42 * u, 0.075, 0.02, lift=0.035 + 0.01 * (i % 2), e_mid=0.1 - 0.16 * u, tip=0.03)
+        for i in range(3):
+            add(s * (1.5 + 0.2 * i), 0.8, s * (1.86 + 0.06 * i), -0.6, 0.06, 0.018, lift=0.05 + 0.012 * i, tip=0.05, e_mid=0.05)
+    return L
+
+def hang(az, drop, w, th, out=0.0, wave=0.0, ph=0.0, lift=0.0, n=18, m=8, seed=0):
+    """ปอยที่ไหลตามหัวแล้วทิ้งตัวลงหลัง"""
+    t = np.linspace(0, 1, n)
+    on = 0.42
+    el = 0.75 - 1.0 * np.minimum(t / on, 1)
+    d = np.stack([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)], 1)
+    c = HC + d * HR * (1 + lift) / np.sqrt((d ** 2).sum(1))[:, None]
+    k = np.maximum(t - on, 0) / (1 - on)
+    side = A(np.sin(az), 0, np.cos(az))
+    c[:, 1] -= drop * k
+    c += side * (out * k ** 1.3 - 0.028 * np.sin(np.pi * np.minimum(k * 1.6, 1)))[:, None]
+    c += np.cross(side, A(0, 1, 0)) * (wave * np.sin(k * 7 + ph) * k)[:, None]
+    d[k > 0] = side
+    return loft(c, d, t, w, th, m, seed)
+
+def longer():
+    """ยาวถึงกลางหลัง ปลายหยักศก"""
+    L, add = bag(110)
+    span = 2 * np.pi - 3.7
+    for j, (n, lift, drop, w) in enumerate(((10, 0.02, 0.44, 0.088), (9, 0.06, 0.5, 0.078), (8, 0.1, 0.4, 0.066))):
+        for i in range(n):
+            a = 1.85 + span * (i + 0.5 * (j % 2)) / (n - 1 + (j % 2))
+            add(a, drop - 0.1 * np.abs(np.sin(a)) + 0.05 * np.sin(i * 2.3 + j), w, 0.021, out=0.035 + 0.02 * j, wave=0.022, ph=i * 1.3 + j, lift=lift, f=hang)
+    return L
+
+SETS = {'locks': (front, 'hair'), 'locksShort': (short, 'short'), 'locksBraid': (braided, 'braid'), 'locksLong': (longer, 'long')}
+def w_locks(P):
+    k = ss(P[:, 1], 1.1, 1.42)
+    return {'head': k, 'chest': 1 - k}
 
 def c_hair(u, t, seed, P):
     """u ขวางปอย -1..1, t ตามยาว: เส้นผมเป็นริ้วยาวละเอียด ไม่ใช่ร่องลึก"""

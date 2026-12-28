@@ -37,15 +37,19 @@ npm run dev
 | `tools/hero` | สคริปต์ปั้นตัวเอกใน Blender (ดูวิธีใช้ข้างล่าง) |
 | `src/ui`, `src/core` | หน้าจอ เสียง และบันทึกเกม |
 
-### ปั้นตัวเอกใหม่
+### ปั้นตัวเอกและชุดใหม่
 
-แก้ทรง สี หรือลายใน `tools/hero/parts.py` และ `hair.py` แล้วสั่ง (ต้องมี Blender 5.2)
+ตัวหลักอยู่ใน `tools/hero/parts.py` ชุดเพิ่มเติมอยู่ใน `wardrobe.py` ผมอยู่ใน `hair.py` แก้แล้วสั่งส่งออกเฉพาะส่วนที่แก้ (ต้องมี Blender 5.2)
 
 ```
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/hero/build.py -- export src/assets/hero
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/hero/build.py -- export src/assets/hero hero
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/hero/build.py -- export src/assets/hero wardrobe
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/hero/build.py -- thumbs src/assets/hero
 ```
 
-ใช้ `-- preview ภาพ.png` แทนเพื่อดูภาพอย่างเดียวโดยไม่แตะไฟล์ของเกม
+บรรทัดสุดท้ายทำรูปย่อในหน้าต่างแต่งตัว ความสามารถและวิธีได้ของแต่ละชิ้นอยู่ใน `src/game/outfit.ts`
+
+ใช้ `-- preview ภาพ.png leaf,silk` แทนเพื่อดูภาพอย่างเดียวโดยไม่แตะไฟล์ของเกม
 
 พารามิเตอร์ช่วยทดสอบ: `?q=low|mid|high`, `?webgl=1`, `?off=shadow,dof,bloom,fur,grass`, `?debug=1`
 

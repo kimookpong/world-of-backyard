@@ -23,13 +23,16 @@ export interface Exposure {
   lantern: boolean;
   wet: boolean;
   exert: number;
+  /** ตัวคูณจากชุด: หนาวเร็วแค่ไหน และวิ่งเปลืองแรงแค่ไหน */
+  cold?: number;
+  tire?: number;
 }
 /** หนึ่งก้าวเวลา: คืนรายการสิ่งที่กำลังทำร้ายเรา */
 export function tickBody(b: Body, e: Exposure, dt: number): ('food' | 'water' | 'warm')[] {
   const work = 1 + e.exert * 0.6;
   b.food = Math.max(0, b.food - (dt * 100 * work) / 620);
   b.water = Math.max(0, b.water - (dt * 100 * work) / 460);
-  const chill = e.sheltered ? 0 : e.night * (e.lantern ? 0.3 : 0.62) + (e.wet ? 0.7 : 0);
+  const chill = e.sheltered ? 0 : (e.night * (e.lantern ? 0.3 : 0.62) + (e.wet ? 0.7 : 0)) * (e.cold ?? 1);
   const heat = e.sheltered ? 7 : (1 - e.night) * 2.4 * (e.wet ? 0 : 1);
   b.warm = clamp(b.warm + (heat - chill) * dt, 0, 100);
   const bad = (['food', 'water', 'warm'] as const).filter((k) => b[k] <= 0);
@@ -37,7 +40,7 @@ export function tickBody(b: Body, e: Exposure, dt: number): ('food' | 'water' | 
   // เลือดหมดแล้วต้องหมดสติ ห้ามฟื้นเองก่อนเกมตรวจ
   else if (b.hp > 0 && b.food > 35 && b.water > 35 && b.warm > 35) b.hp = Math.min(100, b.hp + (e.sheltered ? 3 : 0.9) * dt);
   const cap = 40 + 0.3 * (b.food + b.water);
-  b.stamina = clamp(b.stamina + (e.exert > 0 ? -13 * e.exert : 24) * dt, 0, cap);
+  b.stamina = clamp(b.stamina + (e.exert > 0 ? -13 * e.exert * (e.tire ?? 1) : 24) * dt, 0, cap);
   return bad;
 }
 

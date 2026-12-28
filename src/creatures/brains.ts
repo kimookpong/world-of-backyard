@@ -26,6 +26,9 @@ export interface Player {
   speed: number;
   sneaking: boolean;
   hidden: boolean;
+  /** ตัวคูณจากชุด */
+  trust?: number;
+  birdEye?: number;
   airborne: boolean;
 }
 const dist = (a: { x: number; z: number }, x: number, z: number) => Math.hypot(a.x - x, a.z - z);
@@ -110,7 +113,7 @@ export class Lady extends Mover {
     this.speed = 0;
     this.state = d < 11 ? 'wary' : 'rest';
     if (d < 5) {
-      this.trust = Math.min(1, this.trust + dt / 2.4);
+      this.trust = Math.min(1, this.trust + (dt / 2.4) * (p.trust ?? 1));
       if (this.trust >= 1) {
         this.state = 'friend';
         return 'friend';
@@ -415,7 +418,7 @@ export class Bird extends Mover {
       open = !covered && openness(p.x, p.z) < 0.45;
     if (this.state === 'ground') {
       this.y = Math.max(0, this.y - 12 * dt);
-      this.exposure = clamp(this.exposure + (open ? dt : -dt), 0, 20);
+      this.exposure = clamp(this.exposure + (open ? dt * (p.birdEye ?? 1) : -dt), 0, 20);
       if (this.cool < 0 && this.exposure > 12 && night < 0.3) {
         this.set('circle');
         return 'shadow';

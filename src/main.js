@@ -36,6 +36,8 @@ import { ELDER, ENDING, INTRO, currentGoal, nextMark } from './game/story';
 import { SAVE_KEY, freshSave, parseSave } from './core/save';
 import { ambience, setVolume, sfx, startAudio } from './core/audio';
 import * as ui from './ui/hud';
+import * as O from './game/outfit';
+import { openDress } from './ui/dress';
 import { drawMini, openMap, prepareMaps } from './ui/map';
 
 const { clamp, lerp, heightAt, potFloor } = W;
@@ -79,6 +81,12 @@ const pl = {
   grace: 0,
 };
 const cam = { yaw: 0.12, pitch: 0.2, dist: 7.8, auto: 0, room: 1 };
+/** ผลของชุดที่ใส่อยู่ คำนวณใหม่เมื่อเปลี่ยนชุด */
+let fx = O.effects(O.BASIC);
+/** หน้าต่างแต่งตัว: ช่องที่ดูอยู่ มุมที่ผู้เล่นหมุน และน้ำหนักการหันหน้าหากล้อง */
+let dressing = null,
+  turn = 0,
+  gift = 0;
 const respawn = new Map(); // id วัสดุ -> วินาทีที่เหลือ
 let lit = false,
   fly = 1,
@@ -119,6 +127,7 @@ function load(s) {
   if (s.flags.mouse) mouseB.feed();
   X.feather.visible = !s.flags.feather;
   if (s.flags.done) befriend();
+  dressUp();
   nest.load();
 }
 addEventListener('pagehide', save);
@@ -173,7 +182,7 @@ function warp(x, z) {
 }
 const homeSpot = () => (st.camp ? [st.camp.x + Math.sin(st.camp.yaw) * 1.2, st.camp.z + Math.cos(st.camp.yaw) * 1.2] : W.SPAWN);
 function hurt(n) {
-  st.body.hp = Math.max(0, st.body.hp - n);
+  st.body.hp = Math.max(0, st.body.hp - n * fx.pain);
   pl.hurt = 1;
   sfx.hurt();
 }
@@ -355,6 +364,16 @@ function interactable() {
   if (ladyB.state === 'friend' && !ladyB.calling)
     add(lady.pos.x, lady.pos.y, lady.pos.z, 5.5, 'ขี่เต่าทอง', () => ((move = 'lady'), pl.v.set(0, 5, 0), sfx.jump()), 2);
   if (st.flags.done) add(cat.pos.x, p.y, cat.pos.z, 26, 'ขึ้นขี่หัวส้ม', () => ((move = 'cat'), sfx.purr()), 20);
+  for (const k of keeps)
+    if (!st.outfit.picked.includes(k.id))
+      add(k.x, p.y, k.z, 2.8, k.text, () => {
+        st.outfit.picked.push(k.id);
+        k.o.visible = false;
+        sfx.marble();
+        ui.toast(k.got);
+        save();
+      });
+  if (st.camp && st.clock <= 0.45) add(st.camp.x, p.y, st.camp.z, 4.5, 'แต่งตัว', openWardrobe, 4);
   if (st.camp && st.clock > 0.45) add(st.camp.x, p.y, st.camp.z, 4.5, 'นอนถึงเช้า', sleep, 1);
   return c.sort((a, b) => a.d - b.d)[0] ?? null;
 }
@@ -474,7 +493,42 @@ const unlock = () => {
 };
 function openBag() {
   unlock();
-  ui.openBag(st.bag, st.tools, make);
+  ui.openBag(st.bag, st.tools, make, openWardrobe);
+}
+/** ใช้ชุดในเซฟกับตัวละครและกับกติกา */
+function dressUp() {
+  fx = O.effects(st.outfit.wear);
+  hero.dress(st.outfit);
+  for (const k of keeps) k.o.visible = !st.outfit.picked.includes(k.id);
+}
+function openWardrobe() {
+  if (move !== 'foot' || !pl.ground) return void (sfx.nope(), ui.toast('ลงมายืนบนพื้นก่อน แล้วค่อยแต่งตัว'));
+  unlock();
+  startDress({ outfit: st.outfit, bag: st.bag, done: save });
+}
+function startDress({ outfit, bag, selfOnly, done }) {
+  dressing = { slot: 'head', spin: 0, want: 0 };
+  document.body.classList.add('dressing');
+  openDress({
+    outfit,
+    bag,
+    selfOnly,
+    onChange(what) {
+      what === 'made' ? sfx.craft() : sfx.pick();
+      if (outfit === st.outfit) dressUp();
+      else hero.dress(outfit);
+    },
+    onTab(t) {
+      dressing.slot = t;
+      dressing.want = t === 'back' ? Math.PI * 0.86 : t === 'self' ? 0 : -0.25;
+    },
+    onTurn: (dx) => (dressing.want += dx * 0.012),
+    onClose() {
+      dressing = null;
+      document.body.classList.remove('dressing');
+      done();
+    },
+  });
 }
 function openPause() {
   if (ui.anyDialog()) return;
@@ -579,6 +633,13 @@ const surface = new THREE.Group();
   scene.add(surface);
   cave.visible = false;
 }
+/* ของแต่งตัวที่ซ่อนในสวน ใช้รูปทรงชิ้นจริงจากชุด */
+const keeps = W.KEEPSAKES.map((k) => ({ ...k, o: new THREE.Group() }));
+for (const k of keeps) {
+  k.o.position.set(k.x, heightAt(k.x, k.z), k.z);
+  X.halo(k.o, 1.1, 5.5);
+  surface.add(k.o);
+}
 const nest = createNest({
   st: () => st,
   pl,
@@ -627,11 +688,11 @@ function moveFoot(dt, inp) {
     gliding = keys.Space && inPlay() && st.tools.includes('glider') && !pl.ground && v.y < 0;
   const depth = W.waterDepth(p.x, p.z),
     wade = pl.ground && depth > 0.15 ? 0.55 : 1,
-    sp = (pl.sneak ? 2.5 : run ? 9.5 : 5.2) * wade;
+    sp = (pl.sneak ? 2.5 : run ? 9.5 * fx.run : 5.2) * wade;
   if (gliding) {
     v.x = lerp(v.x, inp.mag ? inp.dx * 8 : v.x, damp(2, dt));
     v.z = lerp(v.z, inp.mag ? inp.dz * 8 : v.z, damp(2, dt));
-    v.y = Math.max(v.y - 9 * dt, lerp(v.y, st.flags.feather ? -3.1 : -4.6, damp(5, dt)));
+    v.y = Math.max(v.y - 9 * dt, lerp(v.y, (st.flags.feather ? -3.1 : -4.6) * fx.fall, damp(5, dt)));
   } else {
     const k = damp(pl.ground ? 11 : 1.6, dt);
     if (pl.ground || inp.mag) {
@@ -680,7 +741,7 @@ function moveFoot(dt, inp) {
     if (pl.stride > (run ? 2.6 : 1.7)) {
       pl.stride = 0;
       sfx.step(pl.sneak ? 0 : run ? 1 : 0.35);
-      if (!pl.sneak) run ? shake(p.x, p.z, 14, false) : sig.shake(p.x, p.z, 5);
+      if (!pl.sneak) run ? shake(p.x, p.z, 14 * fx.noise, false) : sig.shake(p.x, p.z, 5 * fx.noise);
     }
   }
   // น้ำ
@@ -779,7 +840,8 @@ const foc = V(),
   look = V(0, 3, -6),
   tgt = V();
 function moveCamera(dt, t, inp) {
-  if (mode === 'title') {
+  if (dressing) dressCamera(dt);
+  else if (mode === 'title') {
     const a = t * 0.035;
     tgt.set(-0.7 + Math.sin(a * 2) * 0.4, 0, W.SPAWN[1] + 5.4);
     tgt.y = heightAt(tgt.x, tgt.z) + 1.75 + Math.sin(a * 3) * 0.1;
@@ -848,7 +910,7 @@ function moveCamera(dt, t, inp) {
   uFocus.value = lerp(uFocus.value, fd, damp(6, dt));
   uRange.value = lerp(
     uRange.value,
-    move === 'cat' ? 90 : move === 'lady' ? 36 + Math.max(0, pl.p.y) : cut ? 30 : 16,
+    dressing ? 5 : move === 'cat' ? 90 : move === 'lady' ? 36 + Math.max(0, pl.p.y) : cut ? 30 : 16,
     damp(4, dt),
   );
   const texel = ((QS.range * 2) / QS.shadow) * 8,
@@ -860,6 +922,31 @@ function moveCamera(dt, t, inp) {
     Math.round((c.z - ahead * Math.cos(cam.yaw)) / texel) * texel,
   );
   sun.position.copy(sun.target.position).addScaledVector(U.sun.value, 150);
+}
+
+/** กล้องลองชุด: อยู่ทิศเดิมแต่เข้าใกล้ ตัวละครหันมาหาเอง จึงไม่ชนผนังหรือหญ้า */
+function dressCamera(dt) {
+  const [h, D] = { head: [1.62, 3.7], top: [1.15, 3.7], back: [1.15, 4.4], feet: [0.5, 3.2], self: [1.6, 3] }[dressing.slot],
+    box = $('dress').getBoundingClientRect(),
+    side = innerWidth > 760,
+    half = Math.tan((camera.fov * Math.PI) / 360) * D,
+    // เลื่อนภาพให้ตัวละครอยู่กลางส่วนที่แผงไม่บัง
+    dx = side ? half * camera.aspect * ((innerWidth - box.left) / innerWidth) : 0,
+    dy = side ? 0 : half * ((innerHeight - box.top) / innerHeight),
+    s = Math.sin(cam.yaw),
+    c = Math.cos(cam.yaw);
+  foc.copy(pl.p);
+  foc.y += h;
+  tgt.set(foc.x + s * D, foc.y + D * 0.16, foc.z + c * D);
+  if (isCave(foc.x)) tgt.lerpVectors(foc, tgt, nest.clearView(foc, tgt));
+  tgt.y = Math.max(tgt.y, heightAt(tgt.x, tgt.z) + 0.6);
+  for (const q of [foc, tgt]) {
+    q.x += c * dx;
+    q.z -= s * dx;
+    q.y -= dy;
+  }
+  camera.position.lerp(tgt, damp(5, dt));
+  look.lerp(foc, damp(7, dt));
 }
 
 /** สัตว์และของที่มีเฉพาะบนสวน */
@@ -907,6 +994,8 @@ function updateGarden(dt, t, p) {
   ];
 }
 /* ---------- หนึ่งก้าวเวลา ---------- */
+const LAMP_LIGHT = lamp.color.clone(),
+  CAP_LIGHT = new THREE.Color('#9fe8dc');
 const m4 = new THREE.Matrix4();
 function step(dt, t) {
   tAbs = t;
@@ -951,7 +1040,11 @@ function step(dt, t) {
   pl.wet = Math.max(0, pl.wet - dt * (sheltered ? 4 : 1));
   pl.grace -= dt;
   if (live) {
-    S.tickBody(st.body, { night: below ? 0 : night, sheltered, lantern: lit, wet: pl.wet > 0, exert }, dt);
+    S.tickBody(
+      st.body,
+      { night: below ? 0 : night, sheltered, lantern: lit, wet: pl.wet > 0, exert, cold: fx.chill, tire: fx.tire },
+      dt,
+    );
     if (st.body.hp <= 0) return void faint();
   }
   for (const [id, left] of respawn) {
@@ -998,7 +1091,7 @@ function step(dt, t) {
   /* สัตว์ */
   const potted = insidePot(p.x, p.z),
     under = W.MUSHROOMS.some((m) => Math.hypot(m.x - p.x, m.z - p.z) < W.capRadius(m) && p.y < W.capTop(m) - m.s);
-  const cover = potted || under || (W.openness(p.x, p.z) > 0.6 && (pl.sneak || speed < 0.6));
+  const cover = potted || under || (W.openness(p.x, p.z) > O.coverNeed(fx, night) && (pl.sneak || speed < 0.6));
   const me = {
     x: p.x,
     z: p.z,
@@ -1007,6 +1100,8 @@ function step(dt, t) {
     sneaking: pl.sneak,
     hidden: cover || pl.grace > 0,
     airborne: move === 'lady' || (move === 'spring' && pl.climb > 0.5),
+    trust: fx.trust,
+    birdEye: fx.birdEye,
   };
   if (below) {
     const was = mode;
@@ -1118,16 +1213,21 @@ function step(dt, t) {
     hero.g.position.copy(p);
     // หน้าเปิดเกมหันมาทักคนเล่น พอเริ่มแล้วค่อยหมุนตัวกลับไปทางเดิน
     greet = mode === 'title' ? 1 : greet * Math.exp(-5 * dt);
-    hero.g.rotation.set(0, (mode === 'title' ? Math.PI : cut && !below ? W.POT.yaw : pl.yaw) - 3.35 * greet, 0);
+    turn = lerp(turn, dressing ? 1 : 0, damp(7, dt));
+    if (dressing) dressing.spin = lerp(dressing.spin, dressing.want, damp(8, dt));
+    const face = (mode === 'title' ? Math.PI : cut && !below ? W.POT.yaw : pl.yaw) - 3.35 * greet;
+    hero.g.rotation.set(0, turn > 0.002 ? angTo(face, cam.yaw + (dressing?.spin ?? 0), turn) : face, 0);
     const glide = !pl.ground && keys.Space && st.tools.includes('glider') && pl.v.y < 0;
     hero.animate(
       dt,
       t,
       move === 'spring' ? 'spring' : pl.ground || mode !== 'play' ? 'ground' : glide ? 'glide' : 'air',
       mode === 'play' ? speed : 0,
-      { sneak: pl.sneak },
+      { sneak: pl.sneak, pose: !!dressing },
     );
   }
+
+  hero.uGlow.value = lerp(0.2, 2.4, below ? 0.9 : night);
 
   /* เนื้อเรื่องและหน้าจอ */
   if (cut) {
@@ -1156,6 +1256,15 @@ function step(dt, t) {
     if (g && g.id !== lastGoal) {
       if (lastGoal) sfx.goal();
       lastGoal = g.id;
+    }
+    // ของรางวัลเป็นชุด: รอให้ข้อความก่อนหน้าหายก่อนค่อยบอก
+    const due = live ? O.rewards(st.outfit, st.flags, st.marbles.length) : [];
+    gift = due.length ? gift + dt : 0;
+    if (gift > 3.4) {
+      st.outfit.owned.push(...due);
+      sfx.goal();
+      ui.toast(`ได้ชุดใหม่: ${due.map((i) => O.ITEMS[i].name).join(', ')} กด Tab เพื่อแต่งตัว`);
+      save();
     }
     mark = nextMark(st.flags, {
       x: p.x,
@@ -1250,7 +1359,7 @@ function step(dt, t) {
   ambience(below ? 0 : night, move === 'lady' ? lady.pos.y : 0, below);
 
   X.updateShade(birdB, p, dt);
-  X.updateGuide(dt, p, mode === 'play' && move !== 'cat' ? (mark?.via ?? mark?.at) : null);
+  X.updateGuide(dt, p, mode === 'play' && move !== 'cat' ? (mark?.via ?? mark?.at) : null, !!dressing);
   // เงานกพาดผ่านตัวเรา
   const over = birdB.y > 6 ? 1 - W.sstep(Math.hypot(birdB.x - p.x, birdB.z - p.z), 7, 15) : 0;
   if (!below) sun.intensity = sunI * (1 - 0.72 * over);
@@ -1265,10 +1374,39 @@ function step(dt, t) {
   if (beam) lamp.position.copy(X.lightSpot.position).y += 1.6;
   // ไฟอ่อนส่องหน้าตัวเอกในหน้าเปิดเกม
   if (mode === 'title') lamp.position.set(p.x + 1.6, p.y + 2.1, p.z + 3);
+  if (dressing) lamp.position.set(p.x + Math.sin(cam.yaw - 0.5) * 3.2, p.y + 2.1, p.z + Math.cos(cam.yaw - 0.5) * 3.2);
+  // หมวกเห็ดส่องสว่างรอบตัวแทนโคม
+  const cap = fx.glow && !lit && !beam && !dressing && mode === 'play';
+  if (cap) lamp.position.set(p.x, p.y + 3.4, p.z);
+  lamp.color.copy(cap ? CAP_LIGHT : LAMP_LIGHT);
   lamp.intensity =
-    (below ? (lit ? 42 : 9) : mode === 'title' ? 11 : lit ? lerp(6, 46, night) : atCamp ? 34 * night : potted ? 10 : 5 * night) *
+    (dressing
+      ? 11
+      : cap
+        ? below
+          ? 30
+          : 26 * night
+        : below
+          ? lit
+            ? 42
+            : 9
+          : mode === 'title'
+            ? 11
+            : lit
+              ? lerp(6, 46, night)
+              : atCamp
+                ? 34 * night
+                : potted
+                  ? 10
+                  : 5 * night) *
     (1 + Math.sin(t * 7) * 0.04);
   if (below) return;
+  // ของแต่งตัวลอยหมุนช้าๆ ให้เห็นพ้นยอดหญ้าเตี้ย
+  for (const k of keeps)
+    if (k.spin && k.o.visible) {
+      k.spin.rotation.y += dt * 0.7;
+      k.spin.position.y = 0.75 + Math.sin(t * 1.6 + k.x) * 0.12;
+    }
   for (const f of LOD) f();
   cull();
 }
@@ -1310,6 +1448,7 @@ function cull() {
     near = (x, z, r) => Math.hypot(x - c.x, z - c.z) < r;
   W.RESOURCES.forEach((r) => (X.resources[r.id].visible = !respawn.has(r.id) && near(r.x, r.z, 48)));
   X.nectars.forEach((o) => (o.visible = near(o.position.x, o.position.z, 70)));
+  keeps.forEach((k) => (k.o.visible = !st.outfit.picked.includes(k.id) && near(k.x, k.z, 60)));
   for (const b of [snail, rhino, jewel, dragon, mouse, bird, X.spider, ...flies, ...bees])
     b.g.visible = near(b.pos.x, b.pos.z, 95) && !(b === mouse && mouseB.state === 'hidden');
 }
@@ -1363,7 +1502,32 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame);
 
-const old = parseSave(localStorage.getItem(SAVE_KEY));
+const old = parseSave(localStorage.getItem(SAVE_KEY)),
+  mine = old?.outfit ?? O.freshOutfit();
+hero.dress(mine);
+// ชุดเพิ่มเติมมาทีหลัง ไม่ให้หน้าเปิดเกมต้องรอ
+hero
+  .loadWardrobe()
+  .then(() => {
+    const pose = {
+      sandalL: ['sandals', (x, k) => x > 0 && k === 4, [-0.13, 0, 0], 0.7],
+      sandalR: ['sandals', (x, k) => x < 0 && k === 4, [0.13, 0, 0], -0.5],
+      moss: ['moss', null, [0, 0, 0], 2.4],
+      jewel: ['jewel', (x, k, shine) => shine === 1, [0, -0.72, 0], 0.4],
+    };
+    for (const k of keeps) {
+      const [id, keep, at, yaw] = pose[k.id],
+        o = hero.prop(id, keep);
+      o.position.set(...at);
+      const spin = new THREE.Group();
+      spin.add(o);
+      spin.rotation.y = yaw;
+      spin.scale.setScalar(k.id === 'jewel' ? 1.35 : 2.3);
+      k.o.add(spin);
+      k.spin = spin;
+    }
+  })
+  .catch((e) => console.warn('โหลดชุดเพิ่มเติมไม่สำเร็จ ใช้ชุดเดิมไปก่อน', e));
 function begin(s) {
   startAudio(settings.volume);
   load(s);
@@ -1375,6 +1539,16 @@ function begin(s) {
 $('load').remove();
 $('continue').hidden = !old;
 $('continue').onclick = () => begin(old);
+$('face').hidden = false;
+$('face').onclick = () => {
+  cam.yaw = 0;
+  startDress({
+    outfit: mine,
+    bag: freshSave().bag,
+    selfOnly: true,
+    done: () => old && localStorage.setItem(SAVE_KEY, JSON.stringify(old)),
+  });
+};
 $('start').disabled = false;
 $('start').textContent = old ? 'เริ่มใหม่' : 'เริ่มผจญภัย';
 $('start').classList.toggle('quiet', !!old);
@@ -1384,7 +1558,9 @@ $('start').onclick = () => {
     $('start').textContent = 'กดอีกครั้ง เซฟเดิมจะถูกแทนที่';
     return;
   }
-  begin(freshSave());
+  const fresh = freshSave();
+  fresh.outfit.self = { ...mine.self };
+  begin(fresh);
   ui.talk('', INTRO);
 };
 if (import.meta.env.DEV || Q.has('debug'))
@@ -1394,6 +1570,13 @@ if (import.meta.env.DEV || Q.has('debug'))
     },
     pl,
     cam,
+    hero,
+    dressUp,
+    openWardrobe,
+    keeps,
+    get fx() {
+      return fx;
+    },
     sig,
     world,
     cat,

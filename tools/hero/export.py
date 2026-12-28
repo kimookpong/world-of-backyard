@@ -1,43 +1,53 @@
 """ลดสามเหลี่ยม คลี่ผิว อบภาพสี/ความนูน แล้วเขียนไฟล์ให้เกม"""
-import json, os, struct, time
+import gzip, json, os, struct, time
 import bpy, numpy as np
-import parts, hair
+import parts, hair, wardrobe
 from build import mesh_sdf, grad, obj, B, G_
 from sdf import *
 
 SIZE = int(os.environ.get('TEX', 2048))
-BONES = ['hips', 'chest', 'neck', 'head', 'hat'] + [a + s for s in 'LR' for a in ('arm', 'fore', 'hand', 'leg', 'shin', 'foot')]
-ORDER = ['skin', 'face', 'hair', 'torso', 'back', 'legs', 'feet', 'hat', 'smile', 'open']
+BONES = ['hips', 'chest', 'neck', 'head', 'hat'] + [a + s for s in 'LR' for a in ('arm', 'fore', 'hand', 'leg', 'shin', 'foot')] + ['cape1', 'cape2', 'cape3', 'wingL', 'wingR']
+# ไฟล์หลักโหลดก่อนเริ่มเกม ไฟล์ชุดโหลดเบื้องหลัง
+SETS = {
+    'hero': (parts.PIECES, ['locks', 'locksShort'], ['skin', 'face', 'hair', 'short', 'vest', 'pouch', 'legs', 'boots', 'straw', 'smile', 'open']),
+    'wardrobe': (wardrobe.PIECES, ['locksBraid', 'locksLong'], ['plumeria', 'glowcap', 'leaf', 'jewel', 'silk', 'wings', 'sandals', 'moss', 'braid', 'long']),
+}
+# ช่องย้อมสี: 1 หัว 2 ตัว 3 หลัง 4 เท้า 5 ผิว 6 ผม
+TINT = dict(hat=1, flower=1, mush=1, shirt=2, scarf=2, leaves=2, shell=2, pauld=2, pouch=3, cape=3, wings=3, boots=4, sandal=4, moss=4, head=5, legs=5, hands=5, arms=5, barefoot=5, scalp=6, brow=6, braid=6, **{k: 6 for k in hair.SETS})
+SHINE, GLOW = {'shell', 'pauld'}, {'mush', 'buds'}
 # ความละเอียดสัมพัทธ์ของแต่ละชิ้น: หน้าและเสื้อกั๊กคมสุด ส่วนที่ถูกบังหยาบได้
-DENS = dict(head=1.35, smile=1.3, open=1.9, brow=0.8, glasses=0.8, scalp=0.3, hat=1.05, band=1.1, goggles=0.8, gogglass=0.6, shirt=0.95, vest=1.4, scarf=1.2, clasp=1.4, marble=2.2, pouch=1.1, shorts=1.1, legs=0.55, socks=0.8, boots=1.25, hands=0.8, locks=0.85)
-SOFT = {'skin': 1.0, 'hair': 0.5}  # ผิวนุ่มรับแสงทะลุ
+DENS = dict(head=1.35, smile=1.3, open=1.9, brow=0.8, glasses=0.8, scalp=0.3, hat=1.05, band=1.1, goggles=0.8, gogglass=0.6, shirt=0.95, vest=1.4, scarf=1.2, clasp=1.4, marble=2.2, pouch=1.1, shorts=1.1, legs=0.55, socks=0.8, boots=1.25, hands=0.8, locks=0.85, locksShort=0.85, flower=0.85, calyx=0.8, mush=0.9, buds=0.7, arms=0.7, linen=0.8, leaves=1.05, twine=0.7, quilt=0.85, shell=1.15, pauld=1.0, gorget=0.6, cape=1.1, amber=1.2, wings=1.1, yoke=0.9, barefoot=1.0, sandal=1.1, moss=1.1, tie=0.7, sprout=0.6, braid=1.0, ties=0.5, locksBraid=0.8, locksLong=0.75)
+FLESH = {'head', 'legs', 'hands', 'arms', 'barefoot'}  # ผิวนุ่มรับแสงทะลุ ผมครึ่งหนึ่ง
 
-def run(out):
+def run(out, which):
+    table, manes, ORDER = SETS[which]
     t0 = time.time(); say = lambda *a: print('>>', round(time.time() - t0, 1), *a, flush=True)
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
-    P = dict(parts.PIECES); names, slots, objs = [], [], []
+    P = dict(table); names, slots, objs = [], [], []
     for name, (f, col, w, lo, hi, h, tri, slot) in P.items():
         v, q = mesh_sdf(f, lo, hi, h)
         o = obj(name, v, q)
         m = o.modifiers.new('d', 'DECIMATE'); m.ratio = min(1, tri / (2 * len(q)))
         names.append(name); slots.append(slot); objs.append(o)
-    V, F, U, k = [], [], [], 0
-    for v, f, u in hair.locks():
-        V.append(v); U.append(u); F += [[i + k for i in g] for g in f]; k += len(v)
-    ho = obj('locks', np.concatenate(V), F); names.append('locks'); slots.append('hair'); objs.append(ho)
-    HU = np.concatenate(U)
+    HU = {}
+    for hn in manes:
+        make, slot = hair.SETS[hn]
+        V, F, U, k = [], [], [], 0
+        for v, f, u in make():
+            V.append(v); U.append(u); F += [[i + k for i in g] for g in f]; k += len(v)
+        objs.append(obj(hn, np.concatenate(V), F)); names.append(hn); slots.append(slot); HU[hn] = np.concatenate(U)
     dg = bpy.context.evaluated_depsgraph_get()
     for i, o in enumerate(objs):
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me
         n = len(me.vertices)
         v = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', v); v = G_(v.reshape(-1, 3))
-        if names[i] != 'locks':
+        if names[i] not in HU:
             f = P[names[i]][0]
             for _ in range(2): v = v - grad(f, v) * np.clip(f(v), -0.004, 0.004)[:, None]
             me.vertices.foreach_set('co', B(v).astype(np.float32).ravel()); me.update()
         a = me.attributes.new('piece', 'INT', 'POINT'); a.data.foreach_set('value', np.full(n, i, np.int32))
         a = me.attributes.new('hu', 'FLOAT_VECTOR', 'POINT')
-        if names[i] == 'locks': a.data.foreach_set('vector', HU.astype(np.float32).ravel())
+        if names[i] in HU: a.data.foreach_set('vector', HU[names[i]].astype(np.float32).ravel())
     say('ลดแล้ว', {n: len(o.data.polygons) for n, o in zip(names, objs)})
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs: o.select_set(True)
@@ -70,11 +80,11 @@ def run(out):
     vn = G_(get(me.vertices, 'normal', nv * 3).reshape(-1, 3))
     for i, n in enumerate(names):
         m = piece == i
-        if n == 'locks':  # ผมรับแสงเป็นก้อนเดียว ไม่แตกเป็นแผ่น
-            q = (v[m] - parts.HC) / parts.HR; q[:, 1] *= 0.6; q /= np.linalg.norm(q, axis=1)[:, None]
+        if n in HU:  # ผมรับแสงเป็นก้อนเดียว ไม่แตกเป็นแผ่น
+            q = (v[m] - parts.HC) / parts.HR; q[:, 1] = np.maximum(q[:, 1] * 0.6, -0.35); q /= np.linalg.norm(q, axis=1)[:, None]
             q = vn[m] * 0.6 + q * 0.75; nor[m] = q / np.linalg.norm(q, axis=1)[:, None]
         else: nor[m] = grad(P[n][0], v[m], 0.003)
-        w = P[n][2](v[m]) if n != 'locks' else {'head': np.ones(m.sum())}
+        w = P[n][2](v[m]) if n not in HU else hair.w_locks(v[m]) if n == 'locksLong' else {'head': np.ones(m.sum())}
         for b, a in w.items(): jw[m, BONES.index(b)] = a
     say('คลี่ผิว', nt, 'สามเหลี่ยม')
 
@@ -83,7 +93,7 @@ def run(out):
     mt = bpy.data.materials.new('m'); mt.use_nodes = True
     tn = mt.node_tree.nodes.new('ShaderNodeTexImage'); tn.image = img; mt.node_tree.nodes.active = tn
     me.materials.clear(); me.materials.append(mt)
-    op = names.index('open')
+    op = names.index('open') if 'open' in names else -1
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 48; sc.render.bake.margin = 6
     w = bpy.data.worlds.new('w'); sc.world = w; w.light_settings.distance = 0.28
     try:
@@ -94,7 +104,10 @@ def run(out):
     keep = o.copy(); keep.data = me.copy()
     import bmesh
     bm = bmesh.new(); bm.from_mesh(o.data); lay = bm.verts.layers.int['piece']
-    bmesh.ops.delete(bm, geom=[x for x in bm.verts if x[lay] == names.index('open')], context='VERTS')
+    if op >= 0: bmesh.ops.delete(bm, geom=[x for x in bm.verts if x[lay] == op], context='VERTS')
+    if which != 'hero':  # ชุดที่ใส่พร้อมกันไม่ได้ต้องไม่บังแสงกัน
+        far = [6.0 * ORDER.index(t) for t in slots]
+        for x in bm.verts: x.co.x += far[x[lay]]
     tmp = bpy.data.meshes.new('t'); bm.to_mesh(tmp); bm.free(); tmp.materials.append(mt); o.data = tmp
     bpy.ops.object.bake(type='AO')
     ao = np.array(img.pixels[:], np.float32).reshape(SIZE // 2, SIZE // 2, 4)[..., 0]
@@ -130,18 +143,25 @@ def run(out):
     for i, n in enumerate(names):
         for m in np.array_split(np.nonzero(pc == i)[0], 1 + (pc == i).sum() // 400000):
             if not len(m): continue
-            if n == 'locks':
+            if n in HU:
                 c, h, r = hair.c_hair(hh[m, 0], hh[m, 1], np.round(hh[m, 2]), pp[m])
             else:
                 q = pp[m]; q = q - nn[m] * np.clip(P[n][0](q), -0.006, 0.006)[:, None]
                 c, h, r = P[n][1](q.astype(np.float32))
             C[m], H[m], R[m] = c, h, r
-    k = np.where(pc == op, 1.0, 0.36 + 0.64 * np.clip(ao[on], 0, 1) ** 0.8)
-    sk = np.isin(pc, [names.index(n) for n in ('head', 'hands', 'legs', 'locks', 'scarf')])
+    # ข้อเท้ากับข้อมือไม่เก็บเงาของถุงเท้าและแขนเสื้อ เพราะอาจใส่ชิ้นอื่น
+    shade = np.clip(ao[on], 0, 1)
+    if 'legs' in names:
+        m = pc == names.index('legs'); u = ss(pp[m, 1], 0.41, 0.5); shade[m] = 1 - (1 - shade[m]) * u
+        m = pc == names.index('hands'); u = ss(np.maximum(parts.armuv(pp[m], 1)[0], parts.armuv(pp[m], -1)[0]) - parts.UP - parts.FO, 0.045, 0.09); shade[m] = 1 - (1 - shade[m]) * u
+    k = np.where(pc == op, 1.0, 0.36 + 0.64 * shade ** 0.8)
+    sk = np.isin(pc, [i for i, n in enumerate(names) if n in FLESH or n in HU or n in ('scarf', 'flower', 'braid', 'cape')])
     k = np.where(sk, k ** 0.55, k)
     # ในซอกอุ่นขึ้น ไม่ใช่เทาลง
     gray = C.mean(1, keepdims=True); C = gray + (C - gray) * 1.12
     C = np.clip(C, 0, 1) * np.stack([k ** 0.62, k ** 0.95, k], 1)
+    # สีกลางของชิ้นที่ย้อมได้ (เชิงเส้น) เกมใช้เทียบความสว่างตอนย้อม
+    tone = {n: [round(float(x), 4) for x in np.where(C[pc == i] <= 0.04045, C[pc == i] / 12.92, ((C[pc == i] + 0.055) / 1.055) ** 2.4).mean(0)] for i, n in enumerate(names) if n in TINT}
     say('ลงสี')
     col = np.zeros((SIZE, SIZE, 3), np.float32); hei = np.zeros((SIZE, SIZE), np.float32); rou = np.full((SIZE, SIZE), 0.6, np.float32)
     col[on], hei[on], rou[on] = C, H, R
@@ -167,8 +187,8 @@ def run(out):
         im = bpy.data.images.new(name, SIZE, SIZE); im.colorspace_settings.name = 'sRGB'
         im.pixels.foreach_set(np.stack([r, g, b, np.ones_like(r)], -1).astype(np.float32).ravel())
         im.file_format = 'WEBP'; im.save(filepath=os.path.join(out, name + '.webp'), quality=q)
-    save('hero-color', col[..., 0], col[..., 1], col[..., 2], 88)
-    save('hero-relief', nx * 0.5 + 0.5, ny * 0.5 + 0.5, rou, 86)
+    save(which + '-color', col[..., 0], col[..., 1], col[..., 2], 88)
+    save(which + '-relief', nx * 0.5 + 0.5, ny * 0.5 + 0.5, rou, 86)
     say('ขนาดจุดภาพ', {n: round(float(p), 4) for n, p in zip(names, per)})
 
     # ไฟล์รูปทรง
@@ -180,15 +200,17 @@ def run(out):
     rank = np.full(len(un), -1); order = np.argsort(first); rank[order] = np.arange(len(un)); idx = rank[inv]; vi = un[order][:, 0]
     lo, hi = v.min(0), v.max(0); ext = float((hi - lo).max())
     pos = np.round((v[vi] - lo) / ext * 65535).astype(np.uint16)
-    soft = np.array([SOFT.get(slots[i], 0) if names[i] not in ('brow',) else 0 for i in piece[vi]])
+    soft = np.array([1.0 if n in FLESH else 0.5 if TINT.get(n) == 6 and n != 'brow' else 0 for n in names])[piece[vi]]
+    trait = np.array([TINT.get(n, 0) + 16 * (n in SHINE) + 32 * (n in GLOW) for n in names], np.uint16)[piece[vi]]
     nq = np.concatenate([np.round(nor[vi] * 127), np.round(soft * 127)[:, None]], 1).astype(np.int8)
     top = np.argsort(-jw[vi], 1)[:, :4]; w4 = np.take_along_axis(jw[vi], top, 1); w4 /= w4.sum(1)[:, None]
     w8 = np.round(w4 * 255).astype(int); w8[:, 0] += 255 - w8.sum(1)
-    pos4 = np.concatenate([pos, np.zeros((len(pos), 1), np.uint16)], 1)
+    pos4 = np.concatenate([pos, trait[:, None]], 1)
     small = len(vi) < 65536
     cnt = np.bincount(slot, minlength=len(ORDER)) * 3; st = np.concatenate([[0], np.cumsum(cnt)[:-1]])
-    head = dict(verts=len(vi), index=len(idx), wide=0 if small else 1, lo=lo.tolist(), ext=ext, bones=BONES, joints={k: [round(float(x), 5) for x in p] for k, p in parts.JOINTS.items()}, splay=parts.TH, groups={n: [int(a), int(b)] for n, a, b in zip(ORDER, st, cnt)})
+    head = dict(verts=len(vi), index=len(idx), wide=0 if small else 1, lo=lo.tolist(), ext=ext, bones=BONES, joints={k: [round(float(x), 5) for x in p] for k, p in parts.JOINTS.items()}, splay=parts.TH, tone=tone, groups={n: [int(a), int(b)] for n, a, b in zip(ORDER, st, cnt)})
     js = json.dumps(head, separators=(',', ':')).encode(); js += b' ' * (-(len(js) + 4) % 4)
     data = b''.join([struct.pack('<I', len(js)), js, pos4.tobytes(), nq.tobytes(), quv[first[order]].tobytes(), top.astype(np.uint8).tobytes(), w8.astype(np.uint8).tobytes(), idx.astype(np.uint16 if small else np.uint32).tobytes()])
-    open(os.path.join(out, 'hero.bin'), 'wb').write(data)
+    data = gzip.compress(data, 9, mtime=0)
+    open(os.path.join(out, which + '.mesh'), 'wb').write(data)
     say('เสร็จ', len(vi), 'จุด', nt, 'สามเหลี่ยม', len(data) // 1024, 'KB', head['groups'])

@@ -13,9 +13,14 @@ for (const s of 'LR')
     ['foot' + s]: 'shin' + s,
   });
 
-/** ไฟล์: ความยาวหัวเรื่อง, JSON, แล้วตามด้วยข้อมูลจุดเรียงกัน */
-export function readModel(buf) {
-  const len = new DataView(buf).getUint32(0, true),
+// กระดูกเสริม: ชายผ้าคลุมสามข้อ และบานพับปีกสองข้าง
+Object.assign(PARENT, { cape1: 'chest', cape2: 'cape1', cape3: 'cape2', wingL: 'chest', wingR: 'chest' });
+
+/** ไฟล์บีบแบบ gzip ข้างในคือ ความยาวหัวเรื่อง, JSON, แล้วตามด้วยข้อมูลจุดเรียงกัน */
+export async function readModel(url) {
+  const zip = (await fetch(url)).body.pipeThrough(new DecompressionStream('gzip')),
+    buf = await new Response(zip).arrayBuffer(),
+    len = new DataView(buf).getUint32(0, true),
     head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))),
     n = head.verts;
   let at = 4 + len;
@@ -32,37 +37,46 @@ export function readModel(buf) {
     index = take(head.wide ? Uint32Array : Uint16Array, head.index),
     pos = new Float32Array(n * 3),
     nor = new Float32Array(n * 3),
-    soft = new Float32Array(n);
+    fabric = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < 3; k++) {
       pos[i * 3 + k] = head.lo[k] + (p[i * 4 + k] / 65535) * head.ext;
       nor[i * 3 + k] = q[i * 4 + k] / 127;
     }
-    soft[i] = q[i * 4 + 3] / 127;
+    // ช่องย้อมสี, ความนุ่มของผิว, ความเหลือบ, ความเรืองแสง
+    const k = p[i * 4 + 3];
+    fabric.set([k & 15, q[i * 4 + 3] / 127, (k >> 4) & 1, (k >> 5) & 1], i * 4);
   }
   const at3 = {
     position: new THREE.BufferAttribute(pos, 3),
     normal: new THREE.BufferAttribute(nor, 3),
-    soft: new THREE.BufferAttribute(soft, 1),
+    fabric: new THREE.BufferAttribute(fabric, 4),
     uv: new THREE.BufferAttribute(uv, 2, true),
     skinIndex: new THREE.BufferAttribute(si, 4),
     skinWeight: new THREE.BufferAttribute(sw, 4, true),
   };
   return {
     head,
+    has: (slot) => slot in head.groups,
     /** รูปทรงของช่องแต่งตัวที่เลือก ใช้ข้อมูลจุดชุดเดียวกันทั้งหมด */
-    pick(slots) {
-      const g = new THREE.BufferGeometry(),
-        parts = slots.map((s) => index.subarray(head.groups[s][0], head.groups[s][0] + head.groups[s][1])),
-        all = new index.constructor(parts.reduce((a, b) => a + b.length, 0));
-      let o = 0;
-      for (const a of parts) {
-        all.set(a, o);
-        o += a.length;
-      }
+    pick(slots, keep) {
+      const g = new THREE.BufferGeometry();
       for (const k in at3) g.setAttribute(k, at3[k]);
-      g.setIndex(new THREE.BufferAttribute(all, 1));
+      const size = slots.reduce((a, s) => a + head.groups[s][1], 0);
+      g.setIndex(new THREE.BufferAttribute(new index.constructor(keep ?? size), 1));
+      this.fill(g, slots);
       return g;
+    },
+    /** เปลี่ยนช่องที่แสดงโดยเขียนทับรายการสามเหลี่ยมเดิม ไม่สร้างข้อมูลใหม่บนการ์ดจอ */
+    fill(g, slots) {
+      let o = 0;
+      for (const s of slots) {
+        const [from, n] = head.groups[s];
+        g.index.array.set(index.subarray(from, from + n), o);
+        o += n;
+      }
+      g.index.needsUpdate = true;
+      g.setDrawRange(0, o);
     },
   };
 }

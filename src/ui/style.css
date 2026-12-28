@@ -430,6 +430,198 @@ select {
   gap: 16px;
   margin-top: 14px;
 }
+/* แต่งตัว: แผงข้างจอ ไม่บังตัวละคร */
+#dress {
+  margin: 20px 20px 20px auto;
+  width: min(430px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  padding: 22px 22px 0;
+  touch-action: pan-y;
+}
+#dress .foot {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  margin: 14px -22px 0;
+  padding: 12px 22px 16px;
+  background: var(--paper);
+}
+#dress::backdrop {
+  background: none;
+  cursor: grab;
+}
+.dressing #hud,
+.dressing #title {
+  opacity: 0;
+  pointer-events: none;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 14px;
+}
+.tabs button {
+  flex: 1;
+  padding: 8px 4px;
+  font-size: 16px;
+  background: #e8dcbd;
+  color: var(--ink);
+}
+.tabs button:hover:not([disabled]) {
+  background: #ddcda4;
+}
+.tabs button[aria-selected='true'] {
+  background: var(--leaf);
+  color: var(--paper);
+}
+.pieces {
+  display: grid;
+  gap: 8px;
+}
+.piece {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  background: #ede2c6;
+  padding: 6px 10px 6px 6px;
+}
+.piece.on {
+  background: #dfe3b4;
+}
+.piece .pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  background: none;
+  text-align: left;
+  font-weight: 500;
+}
+.piece .pick:hover:not([disabled]) {
+  background: none;
+}
+.piece:has(.pick:hover) {
+  background: #d9e0a6;
+}
+.piece i {
+  flex: none;
+  width: 78px;
+  height: 78px;
+  background-size: 400% 300%;
+}
+.piece.lack i {
+  filter: brightness(0) opacity(0.28);
+}
+.piece b {
+  display: block;
+  font-size: 16.5px;
+  line-height: 1.35;
+}
+.piece small,
+.mixes small {
+  display: block;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #55523a;
+}
+.piece em {
+  display: block;
+  font-style: normal;
+  color: #9a3b1c;
+}
+.piece .state {
+  color: var(--leaf);
+  font-weight: 600;
+}
+.piece.lack > div {
+  flex: 1;
+}
+.piece > button:not(.pick) {
+  flex: none;
+  max-width: 84px;
+  padding: 7px 10px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+#dress h3 {
+  margin: 16px 0 8px;
+}
+#dress .miss {
+  color: #9a3b1c;
+}
+.inks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.ink {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c, #e8dcbd);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1px #0003;
+}
+.ink:hover:not([disabled]) {
+  background: var(--c, #ddcda4);
+}
+.ink[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 6px var(--leaf);
+}
+.chip {
+  padding: 9px 15px;
+  background: #e8dcbd;
+  color: var(--ink);
+}
+.chip:hover:not([disabled]) {
+  background: #ddcda4;
+}
+.chip[aria-pressed='true'] {
+  background: var(--leaf);
+  color: var(--paper);
+}
+.mixes {
+  margin-top: 12px;
+  display: grid;
+  gap: 6px;
+}
+.mixes div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mixes i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.mixes span {
+  flex: 1;
+  font-size: 15px;
+}
+.mixes small span {
+  font-size: inherit;
+}
+.mixes button {
+  padding: 6px 13px;
+  font-size: 14.5px;
+}
+@media (max-width: 760px) {
+  #dress {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 54vh;
+    border-radius: 14px 14px 0 0;
+  }
+}
 @media (max-width: 760px), (max-height: 620px) {
   #dial {
     width: 124px;

@@ -1,9 +1,9 @@
-"""blender -b --factory-startup -P build.py -- preview ออก.png [ชิ้น,ชิ้น]  |  -- export ปลายทาง"""
+"""blender -b --factory-startup -P build.py -- preview ออก.png [ชิ้น,ชิ้น]  |  -- export ปลายทาง hero|wardrobe  |  -- thumbs ปลายทาง"""
 import sys, os, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, numpy as np
 import openvdb as vdb
-import parts, hair
+import parts, hair, wardrobe
 from sdf import *
 
 def mesh_sdf(f, lo, hi, h):
@@ -40,6 +40,15 @@ def obj(name, v, faces):
     me.shade_smooth()
     return o
 
+ALL = {**parts.PIECES, **wardrobe.PIECES}
+BASE = ['skin', 'face', 'hair', 'short', 'smile', 'vest', 'pouch', 'legs', 'boots', 'straw']
+SLOT = {'straw': 'straw', 'plumeria': 'straw', 'glowcap': 'straw', 'leaf': 'vest', 'jewel': 'vest', 'silk': 'pouch', 'wings': 'pouch', 'sandals': 'boots', 'moss': 'boots', 'braid': 'short', 'long': 'short'}
+
+def dress(want):
+    """ชุดเริ่มต้นที่เปลี่ยนเฉพาะช่องที่ขอ"""
+    swap = {SLOT[w]: w for w in want}
+    return {swap.get(b, b) for b in BASE}
+
 lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 def material(name, rough, skin=False, metal=0.0):
@@ -57,9 +66,9 @@ def material(name, rough, skin=False, metal=0.0):
 def preview(out, only):
     sc = bpy.context.scene
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
-    skip = {'open'}
-    for name, (f, col, w, lo, hi, h, tri, slot) in parts.PIECES.items():
-        if name in skip or (only and name not in only): continue
+    slots = dress(only or [])
+    for name, (f, col, w, lo, hi, h, tri, slot) in ALL.items():
+        if slot not in slots: continue
         t = time.time()
         v, q = mesh_sdf(f, lo, hi, h * 0.8)
         n = grad(f, v)
@@ -68,11 +77,12 @@ def preview(out, only):
         o = obj(name, v2, q)
         at = o.data.color_attributes.new('col', 'FLOAT_COLOR', 'POINT')
         at.data.foreach_set('color', np.concatenate([lin(np.clip(c, 0, 1)), np.ones((len(c), 1))], 1).astype(np.float32).ravel())
-        o.data.materials.append(material(name, float(np.mean(r)), slot == 'skin', 0.9 if name in ('goggles', 'clasp') else 0))
+        o.data.materials.append(material(name, float(np.mean(r)), slot == 'skin', 0.9 if name in ('goggles', 'clasp', 'gorget') else 0.5 if name in ('shell', 'pauld') else 0))
         print(name, len(v), len(q), round(time.time() - t, 2), flush=True)
-    if not only or 'hair' in only:
+    for hname, (make, slot) in hair.SETS.items():
+        if slot not in slots: continue
         V, F, C = [], [], []; k = 0
-        for v, f, u in hair.locks():
+        for v, f, u in make():
             c, hh, r = hair.c_hair(u[:, 0], u[:, 1], u[:, 2], v)
             V.append(v); C.append(c); F += [[i + k for i in g] for g in f]; k += len(v)
         o = obj('hair', np.concatenate(V), F)
@@ -94,7 +104,7 @@ def preview(out, only):
     area((-1.5, 3, 3), (0, 0, 1.4), 170, 1.2, (1, 0.85, 0.65))
     w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.75, 0.62, 0.5, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 0.55; sc.world = w
     cd = bpy.data.cameras.new('c'); cam = bpy.data.objects.new('c', cd); sc.collection.objects.link(cam); sc.camera = cam
-    sc.render.engine = 'CYCLES'; sc.cycles.samples = 40; sc.cycles.use_denoising = True
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SAMPLES', 40)); sc.cycles.use_denoising = True
     try:
         pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'METAL'; pr.get_devices()
         for d in pr.devices: d.use = True
@@ -109,8 +119,52 @@ def preview(out, only):
         sc.render.resolution_x, sc.render.resolution_y = wx, wy
         sc.render.filepath = out.replace('.png', f'-{k}.png'); bpy.ops.render.render(write_still=True)
 
+ICONS = ['straw', 'plumeria', 'glowcap', 'vest', 'leaf', 'jewel', 'pouch', 'silk', 'wings', 'boots', 'sandals', 'moss']
+def thumbs(out):
+    """รูปย่อของทุกชิ้นรวมเป็นแผ่นเดียว 4 x 3"""
+    from mathutils import Vector
+    N = 168
+    sc = bpy.context.scene
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    w = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (1, 0.93, 0.84, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 0.75; sc.world = w
+    cd = bpy.data.cameras.new('c'); cam = bpy.data.objects.new('c', cd); sc.collection.objects.link(cam); sc.camera = cam; cd.lens = 85
+    sun = bpy.data.lights.new('s', 'SUN'); sun.energy, sun.angle = 3.2, 0.3; so = bpy.data.objects.new('s', sun); sc.collection.objects.link(so)
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.use_denoising = True; sc.render.film_transparent = True
+    sc.render.resolution_x = sc.render.resolution_y = N; sc.view_settings.view_transform = 'Standard'
+    try:
+        pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'METAL'; pr.get_devices()
+        for d in pr.devices: d.use = True
+        sc.cycles.device = 'GPU'
+    except Exception as e: print('cpu', e)
+    sheet = np.zeros((3 * N, 4 * N, 4), np.float32)
+    for i, it in enumerate(ICONS):
+        obs, V = [], []
+        for name, (f, col, wt, lo, hi, h, tri, slot) in ALL.items():
+            if slot != it or name in ('arms', 'barefoot'): continue  # ไม่เอาแขนขาติดมาในรูป
+            v, q = mesh_sdf(f, lo, hi, h * 1.15)
+            c, hh, r = col(v); v = v + grad(f, v) * np.asarray(hh)[:, None]
+            o = obj(name, v, q); at = o.data.color_attributes.new('col', 'FLOAT_COLOR', 'POINT')
+            at.data.foreach_set('color', np.concatenate([lin(np.clip(c, 0, 1)), np.ones((len(c), 1))], 1).astype(np.float32).ravel())
+            o.data.materials.append(material(name, float(np.mean(r)), False, 0.5 if name in ('shell', 'pauld') else 0))
+            obs.append(o); V.append(v)
+        v = B(np.concatenate(V)); mid = (v.min(0) + v.max(0)) / 2
+        back = it in ('pouch', 'silk', 'wings')
+        d = Vector((0.45, 1.0, 0.35) if back else (-0.45, -1.0, 0.32 if i < 3 else 0.42)).normalized()
+        cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); M = np.array(cam.rotation_euler.to_matrix())
+        u = (v - mid) @ M; c2 = (u.min(0) + u.max(0)) / 2; ext = (u.max(0) - u.min(0))[:2].max()
+        cam.location = Vector(mid + M @ np.array([c2[0], c2[1], 0])) + d * (ext * 0.54 * 2 * cd.lens / cd.sensor_width + ext * 0.3)
+        so.rotation_euler = (-(d + Vector((0.5 if not back else -0.5, 0, 0.9)))).to_track_quat('-Z', 'Y').to_euler()
+        p = os.path.join(out, '_t.png'); sc.render.filepath = p; bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(p); a = np.array(im.pixels[:], np.float32).reshape(N, N, 4); bpy.data.images.remove(im); os.remove(p)
+        y, x = 2 - i // 4, i % 4; sheet[y * N : (y + 1) * N, x * N : (x + 1) * N] = a
+        for o in obs: bpy.data.objects.remove(o)
+        print('>>', it, flush=True)
+    im = bpy.data.images.new('items', 4 * N, 3 * N, alpha=True); im.pixels.foreach_set(sheet.ravel()); im.file_format = 'WEBP'
+    im.save(filepath=os.path.join(out, 'items.webp'), quality=88)
+
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1 :]
     if a[0] == 'preview': preview(a[1], set(a[2].split(',')) if len(a) > 2 else None)
+    elif a[0] == 'thumbs': thumbs(a[1])
     else:
-        import export; export.run(a[1])
+        import export; export.run(a[1], a[2])
