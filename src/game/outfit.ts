@@ -20,6 +20,8 @@ export interface Effects {
   noise: number;
   /** ความเร็วตกตอนร่อน */
   fall: number;
+  /** แรงที่ใช้กลิ้งหลบ */
+  dodge: number;
   /** ความเร็ววิ่ง */
   run: number;
   /** แรงที่ใช้ตอนวิ่ง */
@@ -36,6 +38,7 @@ export const PLAIN: Effects = {
   pain: 1,
   noise: 1,
   fall: 1,
+  dodge: 1,
   run: 1,
   tire: 1,
   cover: 0.6,
@@ -94,9 +97,9 @@ export const ITEMS = {
     slot: 'back',
     name: 'ผ้าคลุมไหมมด',
     gain: 'หนาวช้าลงครึ่งหนึ่ง',
-    cost: 'ร่อนแล้วตกเร็วขึ้นเล็กน้อย',
+    cost: 'กลิ้งหลบเหนื่อยขึ้น',
     how: 'ของขวัญจากราชินีมด เมื่อซ่อมลูกแก้วสำเร็จ',
-    fx: { chill: 0.5, fall: 1.15 },
+    fx: { chill: 0.5, dodge: 1.3 },
   },
   wings: {
     slot: 'back',

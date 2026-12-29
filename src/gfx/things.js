@@ -74,6 +74,26 @@ export const halo = (o, y, s) => {
   return o;
 };
 
+/** ก้อนใยห่อของที่ศัตรูทิ้งไว้ */
+export function lootBall() {
+  const g = new THREE.Group(),
+    G = [part(ball(18, 14), '#efe6d2', { p: [0, 0.55, 0], s: [0.62, 0.52, 0.62] })];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9;
+    G.push(
+      part(new THREE.TorusGeometry(0.62, 0.035, 5, 26), i % 2 ? '#fffaf0' : '#d8c8a4', {
+        p: [0, 0.55, 0],
+        r: [a, a * 1.7, 0],
+        s: [1, 0.86, 1],
+      }),
+    );
+  }
+  g.add(shadowed(new THREE.Mesh(mergeGeometries(G), plain)));
+  halo(g, 0.8, 4.5);
+  g.visible = false;
+  return g;
+}
+
 /* ---------- วัสดุและอาหาร ---------- */
 const berryM = phy({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 });
 berryM.colorNode = mix(
@@ -658,7 +678,7 @@ export const flags = [];
 export const spider = (() => {
   const eyeM = phy({ roughness: 0.05, clearcoat: 1 });
   eyeM.colorNode = color('#0b0808');
-  eyeM.emissiveNode = color('#9fe8c8').mul(U.night).mul(0.1);
+  eyeM.emissiveNode = color('#9fe8c8').mul(U.night).mul(0.022);
   const E = [];
   for (const s of [1, -1]) {
     E.push(

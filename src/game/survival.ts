@@ -26,6 +26,8 @@ export interface Exposure {
   /** ตัวคูณจากชุด: หนาวเร็วแค่ไหน และวิ่งเปลืองแรงแค่ไหน */
   cold?: number;
   tire?: number;
+  /** เพิ่งออกท่าต่อสู้ แรงยังไม่ฟื้น */
+  winded?: boolean;
 }
 /** หนึ่งก้าวเวลา: คืนรายการสิ่งที่กำลังทำร้ายเรา */
 export function tickBody(b: Body, e: Exposure, dt: number): ('food' | 'water' | 'warm')[] {
@@ -40,12 +42,20 @@ export function tickBody(b: Body, e: Exposure, dt: number): ('food' | 'water' | 
   // เลือดหมดแล้วต้องหมดสติ ห้ามฟื้นเองก่อนเกมตรวจ
   else if (b.hp > 0 && b.food > 35 && b.water > 35 && b.warm > 35) b.hp = Math.min(100, b.hp + (e.sheltered ? 3 : 0.9) * dt);
   const cap = 40 + 0.3 * (b.food + b.water);
-  b.stamina = clamp(b.stamina + (e.exert > 0 ? -13 * e.exert * (e.tire ?? 1) : 24) * dt, 0, cap);
+  b.stamina = clamp(b.stamina + (e.exert > 0 ? -13 * e.exert * (e.tire ?? 1) : e.winded ? 0 : 24) * dt, 0, cap);
   return bad;
 }
 
 /* ---------- เป้ ---------- */
 export type Bag = Record<Material | 'berry' | 'dew', number>;
+/** ของที่ศัตรูทิ้งไว้ตอนถอย ใส่เท่าที่เป้ยังมีที่ คืนรายการที่ได้จริง */
+export const LOOT = { spider: { fiber: 2, thorn: 1 }, roller: { berry: 1, resin: 1 } } satisfies Record<string, Partial<Bag>>;
+export function takeLoot(bag: Bag, from: keyof typeof LOOT): (keyof Bag)[] {
+  const got: (keyof Bag)[] = [];
+  for (const [k, n] of Object.entries(LOOT[from]) as [keyof Bag, number][])
+    for (let i = 0; i < n; i++) if (pickUp(bag, k)) got.push(k);
+  return got;
+}
 export const LIMIT: Bag = { berry: 3, dew: 3, fiber: 5, thorn: 3, resin: 3, petal: 4, leaf: 5 };
 export const emptyBag = (): Bag => ({ berry: 0, dew: 0, fiber: 0, thorn: 0, resin: 0, petal: 0, leaf: 0 });
 export const RESPAWN = 170;

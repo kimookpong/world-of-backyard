@@ -10,6 +10,8 @@ import {
   PERCHES,
   POT,
   RHINO_HOME,
+  ROCKS,
+  ROLLER_HOME,
   SPIDER_DEN,
   channelZ,
   clamp,
@@ -29,6 +31,10 @@ export interface Player {
   /** ตัวคูณจากชุด */
   trust?: number;
   birdEye?: number;
+  /** มีหอกหรือร่มแล้ว: กระสุนพระอินทร์จะชวนเล่นด้วยเมื่อเรามีของพอสู้ */
+  armed?: boolean;
+  /** ตัวคูณเวลาง้าง มากกว่า 1 ในโหมดเดินเล่น */
+  ease?: number;
   airborne: boolean;
 }
 const dist = (a: { x: number; z: number }, x: number, z: number) => Math.hypot(a.x - x, a.z - z);
@@ -187,66 +193,359 @@ export class Rhino extends Mover {
   }
 }
 
+/* ---------- คู่ต่อสู้: ใจสู้แทนเลือด ---------- */
+export type Struck = 'hit' | 'glance' | 'beaten';
+export abstract class Foe extends Mover {
+  abstract readonly r: number;
+  abstract readonly max: number;
+  abstract morale: number;
+  /** กำลังสู้กันอยู่ ใช้กับกล้องและเกจ */
+  abstract get engaged(): boolean;
+  /** เผลออยู่ โดนเต็มๆ */
+  abstract get open(): boolean;
+  /** ความคืบหน้าของท่าง้าง 0..1 */
+  abstract get windup(): number;
+  /** ถูกจิ้มจากจุด (px, pz) */
+  abstract struck(power: number, heavy: boolean, px: number, pz: number): Struck;
+  /** พุ่งใส่แล้วไม่เข้า */
+  abstract bounce(px: number, pz: number, blocked: boolean): void;
+  /** ร่มกางพอดีจังหวะ */
+  abstract parried(power: number, px: number, pz: number): Struck;
+  protected t = 0;
+  /** ทิศที่พุ่งไป ล็อกไว้ก่อนออกตัว */
+  protected aim = 0;
+  protected landed = false;
+  private n = 0;
+  /** เวลารอที่ไม่ซ้ำเดิมแต่ทดสอบซ้ำได้ */
+  protected beat(a: number, b: number) {
+    this.n++;
+    return a + (b - a) * ((this.n * 0.618) % 1);
+  }
+  protected push(px: number, pz: number, by: number) {
+    const d = dist(this, px, pz) || 1;
+    this.x += ((this.x - px) / d) * by;
+    this.z += ((this.z - pz) / d) * by;
+  }
+  /** เดินโดยไม่หันหน้าตามทิศที่เดิน */
+  protected strafe(a: number, v: number, dt: number) {
+    this.x += Math.sin(a) * v * dt;
+    this.z += Math.cos(a) * v * dt;
+    this.speed = v;
+  }
+  protected dash(v: number, dt: number) {
+    this.x += Math.sin(this.aim) * v * dt;
+    this.z += Math.cos(this.aim) * v * dt;
+    this.speed = v;
+  }
+}
+
 /* ---------- แมงมุมหมาป่า: ภัยกลางคืนฝั่งใต้ ---------- */
-export class Spider extends Mover {
-  state: 'den' | 'prowl' | 'hunt' | 'flee' = 'den';
+export const SPIDER = { windup: 0.72, lunge: 0.32, speed: 27, open: 1.05, stagger: 1.7, bite: 16 };
+export type SpiderState = 'den' | 'prowl' | 'hunt' | 'circle' | 'windup' | 'lunge' | 'recover' | 'stagger' | 'flee';
+export class Spider extends Foe {
+  readonly r = 2.2;
+  readonly max = 100;
+  morale = 100;
+  state: SpiderState = 'den';
   heard: XZ = [...SPIDER_DEN];
-  private cool = 0;
+  /** โดนจิ้มแล้วโกรธ แสงจึงกันไม่อยู่ ทำได้แค่ให้ลังเล */
+  angry = false;
   private lost = 0;
   private a = 0;
+  private wait = 0;
+  private side = 1;
+  private span = 1;
+  private foiled = false;
   constructor() {
     super(...SPIDER_DEN);
   }
-  scare() {
-    this.state = 'flee';
-    this.lost = 7;
+  get engaged() {
+    return ['circle', 'windup', 'lunge', 'recover', 'stagger'].includes(this.state) || (this.state === 'hunt' && this.angry);
   }
-  update(sig: Signals, p: Player, night: number, camp: XZ | null, dt: number): 'bite' | 'notice' | null {
-    this.cool -= dt;
+  get open() {
+    // เดินหากินอยู่ก็คือไม่ทันตั้งตัว
+    return this.state === 'recover' || this.state === 'stagger' || this.state === 'prowl';
+  }
+  get windup() {
+    return this.state === 'windup' ? Math.min(1, this.t / this.span) : 0;
+  }
+  private set(s: SpiderState) {
+    this.state = s;
+    this.t = 0;
+  }
+  private leave(rest: number) {
+    this.set('flee');
+    this.angry = false;
+    this.lost = rest;
+  }
+  struck(power: number, heavy: boolean, px: number, pz: number): Struck {
+    const open = this.open;
+    this.morale -= power * (open ? 1 : heavy ? 0.35 : 0.2);
+    this.angry = true;
+    this.lost = 6;
+    this.heard = [px, pz];
+    if (this.morale <= 0) {
+      this.leave(300); // คืนนี้ไม่ออกมาอีก
+      return 'beaten';
+    }
+    if (heavy) this.push(px, pz, 1.6);
+    if (this.state === 'prowl' || this.state === 'hunt') this.set('circle');
+    return open ? 'hit' : 'glance';
+  }
+  /** โดนหลบหรือโดนร่มกัน */
+  bounce(_x: number, _z: number, _blocked: boolean) {
+    this.foiled = true;
+  }
+  parried(power: number, px: number, pz: number): Struck {
+    this.set('stagger');
+    const r = this.struck(power, true, px, pz);
+    if (r !== 'beaten') this.set('stagger');
+    return r;
+  }
+  update(sig: Signals, p: Player, night: number, camp: XZ | null, dt: number): 'bite' | 'notice' | 'windup' | null {
+    this.t += dt;
     this.lost -= dt;
     const d = dist(this, p.x, p.z);
     if (this.state === 'flee' || (night < 0.45 && this.state !== 'den')) {
-      const back = this.go(...SPIDER_DEN, 10, dt, 6, 2);
-      if (back) this.state = 'den';
-      else if (this.lost < 0 && night >= 0.45) this.state = 'prowl';
+      if (this.state !== 'flee') this.leave(0);
+      if (this.go(...SPIDER_DEN, 10, dt, 6, 2)) this.set('den');
       return null;
     }
     if (this.state === 'den') {
       this.speed = 0;
-      if (night > 0.7 && this.lost < 0) this.state = 'prowl';
+      this.morale = this.max;
+      if (night > 0.7 && this.lost < 0) this.set('prowl');
       return null;
     }
     const safe = p.airborne || p.z < channelZ(p.x) || (camp !== null && Math.hypot(p.x - camp[0], p.z - camp[1]) < 8);
     const { power, from } = sig.feel(this.x, this.z, 1.6);
-    const noticed = !safe && ((power > 0.05 && from) || (d < 7 && !p.hidden));
+    const sees = d < (this.angry ? 13 : 7) && !p.hidden;
     let out: 'notice' | null = null;
-    if (noticed) {
-      if (this.state === 'prowl') out = 'notice';
-      this.state = 'hunt';
+    if (!safe && ((power > 0.05 && from) || sees)) {
+      if (this.state === 'prowl') {
+        out = 'notice';
+        this.set('hunt');
+      }
       this.lost = 5;
-      this.heard = from ? [from.x, from.z] : [p.x, p.z];
+      this.heard = from && !sees ? [from.x, from.z] : [p.x, p.z];
     }
     if (this.state === 'prowl') {
+      this.morale = Math.min(this.max, this.morale + 12 * dt);
       this.a += dt * 0.07;
       const x = -14 + Math.sin(this.a * 2.3) * 40,
         z = -14 + Math.cos(this.a * 1.7) * 18;
       this.go(x, z, 3.4, dt, 3, 1);
       return out;
     }
+    // ท่าที่ออกไปแล้วต้องจบเอง
+    if (this.state === 'lunge') {
+      this.dash(SPIDER.speed, dt);
+      if (!this.landed && dist(this, p.x, p.z) < 3.1) {
+        this.landed = true;
+        return safe ? null : 'bite';
+      }
+      // กัดโดนแล้วถอยไปตั้งหลัก พลาดหรือโดนกันจึงเผลอ
+      if (this.t > SPIDER.lunge) this.foiled || !this.landed ? this.set('recover') : this.circle();
+      return null;
+    }
+    if (this.state === 'recover' || this.state === 'stagger') {
+      this.speed *= Math.exp(-9 * dt);
+      if (this.t > (this.state === 'recover' ? SPIDER.open : SPIDER.stagger)) this.circle();
+      return null;
+    }
     if (this.lost < 0 || safe) {
-      this.state = 'prowl';
+      this.set('prowl');
+      this.angry = false;
       return out;
     }
-    // แสงกันแมงมุมไว้ห่างๆ แต่ไม่ทำให้มันเลิกตาม
     const L = sig.light,
-      hold = L ? 7.5 : 0;
-    if (L && dist(this, L.x, L.z) < hold) this.go(this.x * 2 - L.x, this.z * 2 - L.z, 6, dt, 7, 0);
-    else this.go(this.heard[0], this.heard[1], L ? 4 : 7.2, dt, 5, L ? hold + 1 : 1.5);
-    if (!L && d < 3.6 && this.cool < 0) {
-      this.cool = 1.8;
-      return 'bite';
+      lit = L !== null && !this.angry && dist(this, L.x, L.z) < 30;
+    if (this.state === 'hunt') {
+      if (lit) {
+        // แสงกันแมงมุมไว้ห่างๆ แต่ไม่ทำให้มันเลิกตาม
+        if (dist(this, L.x, L.z) < 7.5) this.go(this.x * 2 - L.x, this.z * 2 - L.z, 6, dt, 7, 0);
+        else this.go(...this.heard, 4, dt, 5, 8.5);
+        return out;
+      }
+      this.go(...this.heard, 7.2, dt, 5, 1.5);
+      if (sees && d < 7.2) this.circle();
+      return out;
+    }
+    if (this.state === 'windup') {
+      this.speed *= Math.exp(-9 * dt);
+      const left = this.span - this.t;
+      if (left > 0.16) this.face(p.x, p.z, dt, 5);
+      if (left <= 0) {
+        this.aim = this.yaw;
+        this.landed = this.foiled = false;
+        this.set('lunge');
+      }
+      return null;
+    }
+    // circle: เดินเฉียงรอบตัวเรา ยกขาหน้าปัดหอก
+    if (lit || d > 11) {
+      this.set('hunt');
+      return out;
+    }
+    this.face(p.x, p.z, dt, 5);
+    const away = Math.atan2(this.x - p.x, this.z - p.z),
+      gap = 6.4 - d;
+    this.strafe(away + this.side * (gap > 0 ? 1.15 : 2.0), Math.min(6.5, 3 + Math.abs(gap) * 1.6), dt);
+    if (this.t > this.wait && d < 8.5) {
+      this.set('windup');
+      this.span = SPIDER.windup * (p.ease ?? 1) * (L ? 1.3 : 1);
+      return 'windup';
     }
     return out;
+  }
+  private circle() {
+    this.set('circle');
+    this.side = this.beat(-1, 1) > 0 ? 1 : -1;
+    this.wait = this.beat(0.45, 0.85);
+  }
+}
+
+/* ---------- กระสุนพระอินทร์: คู่ซ้อมกลางวัน ---------- */
+export const ROLLER = { windup: 0.85, speed: 15.5, dash: 1.05, open: 2.1, stagger: 2.6, bump: 5, rest: 100 };
+export type RollerState = 'graze' | 'ball' | 'windup' | 'roll' | 'dizzy' | 'leave' | 'gone';
+export class Roller extends Foe {
+  readonly r = 1.8;
+  readonly max = 70;
+  morale = 70;
+  state: RollerState = 'graze';
+  private wait = 0;
+  private span = 1;
+  private daze = 1;
+  /** ยังเล่นอยู่กับเราไหม */
+  private keen = 0;
+  private spot: XZ = [...ROLLER_HOME];
+  constructor() {
+    super(...ROLLER_HOME);
+  }
+  get engaged() {
+    return ['windup', 'roll', 'dizzy'].includes(this.state) || (this.keen > 0 && this.state === 'graze');
+  }
+  get open() {
+    return this.state === 'dizzy' || (this.state === 'graze' && this.keen <= 0);
+  }
+  get windup() {
+    return this.state === 'windup' ? Math.min(1, this.t / this.span) : 0;
+  }
+  /** ม้วนเป็นลูกกลมอยู่ */
+  get curled() {
+    return ['ball', 'windup', 'roll', 'leave'].includes(this.state);
+  }
+  private set(s: RollerState) {
+    this.state = s;
+    this.t = 0;
+  }
+  private stop(sec: number) {
+    this.set('dizzy');
+    this.daze = sec;
+  }
+  struck(power: number, heavy: boolean, px: number, pz: number): Struck {
+    const open = this.open;
+    this.morale -= power * (open ? 1 : heavy ? 0.25 : 0);
+    this.keen = 8;
+    if (this.morale <= 0) {
+      this.aim = Math.atan2(this.x - px, this.z - pz);
+      this.set('leave');
+      this.keen = 0;
+      return 'beaten';
+    }
+    if (heavy) this.push(px, pz, 1.4);
+    return open ? 'hit' : 'glance';
+  }
+  parried(power: number, px: number, pz: number): Struck {
+    this.stop(ROLLER.stagger);
+    return this.struck(power, true, px, pz);
+  }
+  bounce(px: number, pz: number, blocked: boolean) {
+    if (blocked) this.push(px, pz, 1.2);
+    this.stop(ROLLER.open);
+  }
+  update(p: Player, night: number, dt: number): 'bump' | 'windup' | null {
+    this.t += dt;
+    this.keen -= dt;
+    const d = dist(this, p.x, p.z),
+      home = dist(this, ...ROLLER_HOME);
+    switch (this.state) {
+      case 'gone':
+        if (this.t > ROLLER.rest && Math.hypot(p.x - ROLLER_HOME[0], p.z - ROLLER_HOME[1]) > 30) {
+          [this.x, this.z] = ROLLER_HOME;
+          this.morale = this.max;
+          this.set('graze');
+        }
+        return null;
+      case 'leave':
+        this.dash(16, dt);
+        if (this.t > 2.4) this.set('gone');
+        return null;
+      case 'roll': {
+        this.dash(ROLLER.speed * Math.min(1, 0.35 + this.t * 3), dt);
+        if (!this.landed && d < 2.5) {
+          this.landed = true;
+          this.stop(1.1);
+          return 'bump';
+        }
+        // กลิ้งไปชนหินเองก็มึน
+        const rock = ROCKS.find((k) => dist(this, k.x, k.z) < k.r + 1.3);
+        if (rock) {
+          this.push(rock.x, rock.z, 0.8);
+          this.stop(ROLLER.stagger);
+        } else if (this.t > ROLLER.dash) this.stop(ROLLER.open);
+        return null;
+      }
+      case 'dizzy':
+        this.speed *= Math.exp(-7 * dt);
+        if (this.t > this.daze) {
+          this.set('graze');
+          this.wait = this.beat(0.5, 1);
+          this.keen = 5;
+        }
+        return null;
+      case 'windup': {
+        this.speed = 0;
+        const left = this.span - this.t;
+        if (left > 0.2) this.face(p.x, p.z, dt, 4);
+        if (left <= 0) {
+          this.aim = this.yaw;
+          this.landed = false;
+          this.set('roll');
+        }
+        return null;
+      }
+      case 'ball':
+        this.speed = 0;
+        if (night < 0.5 && this.t > 1.2 && (d > 8 || (p.armed && night < 0.5))) this.set('graze');
+        return null;
+    }
+    // graze: หากินช้าๆ รอบบ้าน
+    if (this.keen <= 0) this.morale = Math.min(this.max, this.morale + 10 * dt);
+    if (night > 0.6) {
+      this.set('ball');
+      return null;
+    }
+    const near = !p.airborne && home < 24;
+    if (!p.armed) {
+      if (near && d < 5) this.set('ball');
+    } else if (near && this.t > this.wait && d < (this.keen > 0 ? 13 : 8) && (!p.hidden || this.keen > 0)) {
+      this.set('windup');
+      this.span = ROLLER.windup * (p.ease ?? 1);
+      this.keen = 8;
+      return 'windup';
+    }
+    if (this.keen > 0) {
+      this.face(p.x, p.z, dt, 3);
+      return null;
+    }
+    if (dist(this, ...this.spot) < 1.2 || home > 9) {
+      const a = this.beat(0, 6.28),
+        q = this.beat(0.5, 3.5);
+      this.spot = [ROLLER_HOME[0] + Math.sin(a) * q, ROLLER_HOME[1] + Math.cos(a) * q];
+    }
+    this.go(...this.spot, 1.1, dt, 1.4, 0.8);
+    return null;
   }
 }
 

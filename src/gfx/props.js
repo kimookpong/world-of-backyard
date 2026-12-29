@@ -36,7 +36,8 @@ import {
   lerp,
   vn,
   fbm,
-  openness,
+  wildness,
+  inYard,
   pathX,
   PUDDLE,
   channelZ,
@@ -79,13 +80,13 @@ const spots = (n, f, range = [-66, 66, -126, 26]) => {
     const x = R(range[0], range[1]),
       z = R(range[2], range[3]);
     const e = Math.abs(x - pathX(z)),
-      o = openness(x, z),
+      o = wildness(x, z),
       w = Math.hypot(x - PUDDLE.x, z - PUDDLE.z);
     const q = toPot(x, z);
     if (channelDist(x, z) < 6 || (q.u > -5 && q.u < POT.length + 2 && Math.abs(q.v) < 18)) continue;
     if (f(e, o, w, x, z)) L.push([x, z]);
   }
-  return L;
+  return L.filter(([x, z]) => !inYard(x, z));
 };
 {
   // กรวดและก้อนหิน

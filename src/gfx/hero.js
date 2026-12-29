@@ -286,6 +286,8 @@ const reach = (n) => {
   const a = aim['leg' + n][0];
   return THIGH * Math.cos(a) + SHIN * Math.cos(a + aim['shin' + n][0]);
 };
+/** ไม่ได้ต่อสู้อยู่ */
+const REST = { act: null, u: 0, charge: 0, guard: false, open: 0, combo: 0, jolt: 0 };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 const POSE = {
@@ -370,6 +372,69 @@ const POSE = {
 };
 POSE.sit = POSE.ride;
 
+const ease = (u, a, b) => {
+  const v = clamp01((u - a) / (b - a));
+  return v * v * (3 - 2 * v);
+};
+const mixN = (a, b, k) => a + (b - a) * k;
+/** ท่าต่อสู้ทับท่าพื้นฐาน คืน [ความสูงสะโพก, เลื่อนไปข้างหน้า] หรือ null ถ้าไม่ได้ออกท่า */
+function fightPose(f, t) {
+  if (f.act === 'quick' || f.act === 'heavy') {
+    const big = f.act === 'heavy' ? 1 : 0,
+      k = big ? ease(f.u, 0.05, 0.26) * (1 - ease(f.u, 0.62, 1)) : ease(f.u, 0.08, 0.34) * (1 - ease(f.u, 0.55, 1)),
+      s = f.combo % 2 ? 1 : -1; // สลับเท้าหน้าให้จิ้มรัวไม่ซ้ำท่า
+    arm('L', mixN(0.45, -1.52, k), 0.05, mixN(-1.75, -0.04, k));
+    arm('R', mixN(-0.75, big ? -1.05 : 0.55, k), 0.18, mixN(-1.3, big ? -0.75 : -0.7, k));
+    set('chest', 0.1 + k * (0.18 + big * 0.24), mixN(0.42, -0.5 - big * 0.12, k));
+    set('head', -0.12 - k * 0.18, mixN(-0.3, 0.42, k));
+    const [a, b] = big || s > 0 ? ['L', 'R'] : ['R', 'L'];
+    leg(a, -0.3 - k * (0.45 + big * 0.35), 0.06, 0.4 + k * (0.3 + big * 0.35), 1);
+    leg(b, 0.2 + k * (0.35 + big * 0.4), 0.06, 0.3 + k * 0.1, 0.55);
+    return [Math.max(reach('L'), reach('R')) - THIGH - SHIN, k * (0.35 + big * 0.55)];
+  }
+  if (f.charge > 0) {
+    // ง้างหอกไว้ข้างหลัง ย่อตัว ครบแล้วสั่นเบาๆ
+    const c = f.charge,
+      q = c >= 1 ? Math.sin(t * 60) * 0.025 : 0;
+    arm('L', mixN(-0.35, 0.75, c), 0.12, mixN(-0.75, -1.75, c) + q);
+    arm('R', -0.95 * c - 0.2, 0.1, -1.1);
+    set('chest', 0.12 + c * 0.12, 0.62 * c + q);
+    set('head', -0.15, -0.5 * c);
+    leg('L', -0.35 - c * 0.2, 0.1, 0.55 + c * 0.25, 1);
+    leg('R', 0.15 + c * 0.2, 0.1, 0.5 + c * 0.2, 0.8);
+    return [Math.max(reach('L'), reach('R')) - THIGH - SHIN, -0.12 * c];
+  }
+  if (f.guard) {
+    arm('L', -0.5, 0.3, -0.95);
+    arm('R', -0.5, 0.3, -0.95);
+    aim.chest[0] += 0.22;
+    aim.head[0] -= 0.12;
+    leg('L', -0.45, 0.12, 0.7, 1);
+    leg('R', 0.1, 0.12, 0.55, 0.9);
+    return [Math.max(reach('L'), reach('R')) - THIGH - SHIN, 0];
+  }
+  if (f.act === 'stun') {
+    arm('L', -0.9, 0.9, -0.5);
+    arm('R', -0.6, 1.1, -0.6);
+    set('chest', -0.32, Math.sin(t * 20) * 0.08);
+    set('head', 0.25);
+    leg('L', -0.4, 0.15, 0.5, 0.6);
+    leg('R', 0.35, 0.15, 0.4, 0.6);
+    return [Math.max(reach('L'), reach('R')) - THIGH - SHIN, -0.1];
+  }
+  return null;
+}
+const TUCK = 1.05; // จุดหมุนของตัวที่ขดอยู่ วัดจากเท้า
+const tucked = () => {
+  for (const [n] of SIDES) {
+    leg(n, -1.95, 0.12, 2.1, 0);
+    arm(n, -1.05, 0.1, -1.7);
+  }
+  set('chest', 0.75);
+  set('neck', 0.35);
+  set('head', 0.35);
+};
+
 export const hero = {
   g,
   body,
@@ -413,19 +478,27 @@ export const hero = {
   spear,
   glider,
   gait: 0,
-  /** นับถอยหลัง 1 ถึง 0 ของท่าจิ้มและท่าปา */
-  poke: 0,
+  /** นับถอยหลัง 1 ถึง 0 ของท่าปา */
   toss: 0,
+  /** แรงกระแทกบนร่ม 1 ถึง 0 */
+  jolt: 0,
   /** mode: ground | air | glide | ride | spring | faint | sit */
   animate(dt, t, mode, speed, o = {}) {
     const k = 1 - Math.exp(-14 * dt),
       k2 = 1 - Math.exp(-32 * dt);
     this.gait += speed * dt * 2.7;
-    this.poke = Math.max(0, this.poke - dt * 3.2);
     this.toss = Math.max(0, this.toss - dt * 2.8);
-    glider.visible = mode === 'glide';
+    this.jolt = Math.max(0, this.jolt - dt * 5);
+    const f = o.fight ?? REST,
+      roll = f.act === 'roll',
+      guard = f.guard && (mode === 'ground' || mode === 'air');
+    glider.visible = mode === 'glide' || guard;
+    // กางเป็นโล่: โดมหันไปข้างหน้า ปลายเชือกอยู่ในมือ
+    glider.position.set(0, guard ? 1.32 : 2.45, guard ? 1.18 : 0);
+    glider.rotation.x = guard ? 1.22 - f.jolt * 0.35 : 0;
+    glider.scale.setScalar(guard ? 0.35 + 0.45 * ease(f.open, 0, 0.1) : 1);
     for (const n of JOINTS) set(n, 0);
-    const [y, tilt] = POSE[mode](t, speed, this.gait, o.sneak);
+    let [y, tilt] = POSE[mode](t, speed, this.gait, o.sneak);
     const free = mode === 'ground' || mode === 'air';
     spear.visible &&= free; // ร่อน ขี่ หรือปีนอยู่ เก็บหอกไว้ก่อน ไม่ให้แทงหมวก
     if (o.pose) {
@@ -438,13 +511,17 @@ export const hero = {
     }
     if (free && lantern.visible) arm('R', -0.75, 0.16, -0.75);
     if (free && spear.visible) arm('L', -0.35, 0.2, -0.75);
-    const e = Math.sin(this.poke * Math.PI);
-    if (this.poke > 0) {
-      arm('L', -0.55 - e * 0.95, 0.06, -1.5 + e * 1.4);
-      aim.chest[0] += e * 0.12;
-      aim.chest[1] -= e * 0.4;
-      aim.head[1] += e * 0.3;
+    let ahead = 0,
+      thrust = 0;
+    const fight = free && !roll ? fightPose(f, t) : null;
+    if (fight) {
+      if (mode === 'ground') y = fight[0];
+      ahead = fight[1];
+      thrust = f.act === 'quick' || f.act === 'heavy' ? 1 : 0;
     }
+    if (roll) tucked();
+    if (guard || roll) spear.visible = false; // มือไม่ว่าง หรือด้ามจะปักพื้นตอนตีลังกา
+    if (guard) lantern.visible = false;
     if (this.toss > 0) {
       // ง้างเหนือหัวแล้วเหวี่ยงลง
       const u = 1 - this.toss;
@@ -454,13 +531,24 @@ export const hero = {
     for (const n of JOINTS) {
       const r = B[n].rotation,
         a = aim[n],
-        q = (this.poke > 0 && /L$|chest/.test(n)) || (this.toss > 0 && /R$|chest/.test(n)) ? k2 : k;
+        q = fight || roll || (this.toss > 0 && /R$|chest/.test(n)) ? k2 : k;
       r.x += (a[0] - r.x) * q;
       r.y += (a[1] - r.y) * q;
       r.z += (a[2] - r.z) * q;
     }
-    body.position.y += (y - body.position.y) * k;
-    body.rotation.x += (tilt - body.rotation.x) * k;
+    if (roll) {
+      // ม้วนหน้าหนึ่งรอบรอบกลางลำตัว
+      const a = Math.PI * 2 * ease(f.u, 0, 0.92) + 0.0001,
+        up = mixN(TUCK, 0.92, Math.sin(Math.PI * clamp01(f.u * 1.1)));
+      body.rotation.x = a;
+      body.position.y = up - TUCK * Math.cos(a);
+      body.position.z = -TUCK * Math.sin(a);
+    } else {
+      if (body.rotation.x > Math.PI) body.rotation.x -= Math.PI * 2;
+      body.position.y += (y - body.position.y) * (fight ? k2 : k);
+      body.position.z += (ahead - body.position.z) * (fight ? k2 : k);
+      body.rotation.x += (tilt - body.rotation.x) * k;
+    }
     B.hat.rotation.z = Math.sin(t * 1.7) * 0.015 + Math.sin(this.gait) * Math.min(1, speed / 5) * 0.045;
     // ผ้าคลุมปลิวตามความเร็ว ข้อล่างตามหลังข้อบน ปีกเต่าทองกางตอนร่อน
     const up = mode === 'air' || mode === 'glide' ? 0.5 : mode === 'spring' ? 0.25 : 0,
@@ -480,10 +568,15 @@ export const hero = {
     // ของในมือชี้ตามโลก ไม่ใช่ตามแขน: หอกชี้หน้า โคมห้อยดิ่ง
     const lean = (n) =>
       body.rotation.x + B.chest.rotation.x + B['arm' + n].rotation.x + B['fore' + n].rotation.x + B['hand' + n].rotation.x;
-    spear.rotation.x = 1.15 + e * 0.42 - lean('L');
+    const aimed = thrust ? 1.5 : f.charge > 0 ? 1.42 : 1.15;
+    spear.rotation.x = roll ? 0.4 : aimed - lean('L');
     // ยิ้มตาหยีเมื่อสบายใจ ลืมตาเมื่อเดิน ย่อง หรือหนี และกะพริบเป็นระยะ
     const calm =
-      mode === 'faint' || mode === 'sit' || mode === 'ride' || mode === 'glide' || (mode === 'ground' && speed < 0.6 && !o.sneak);
+      mode === 'faint' ||
+      mode === 'sit' ||
+      mode === 'ride' ||
+      mode === 'glide' ||
+      (mode === 'ground' && speed < 0.6 && !o.sneak && !o.alert && !f.act);
     smile.visible = calm || t % 3.7 < 0.13;
     open.visible = !smile.visible;
     lantern.rotation.x = -lean('R') + Math.sin(this.gait) * 0.12;

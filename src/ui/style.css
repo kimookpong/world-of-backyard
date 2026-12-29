@@ -683,3 +683,42 @@ select {
   fill: var(--sun);
   filter: drop-shadow(0 1px 3px #000a);
 }
+
+/* เกจใจสู้ของศัตรู */
+#foe {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 170px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 14.5px;
+  text-shadow: 0 1px 6px #000c;
+}
+#foe[hidden] {
+  display: none;
+}
+#foe .bar {
+  height: 9px;
+  margin-top: 3px;
+}
+#foeBar {
+  background: var(--sun);
+}
+#foe.wind .bar {
+  box-shadow: 0 0 0 3px var(--berry);
+}
+#foe.open .bar {
+  box-shadow: 0 0 0 3px #a8d36a;
+}
+#foeNote {
+  font-size: 18px;
+  color: #ffe9b0;
+  white-space: nowrap;
+  min-height: 1.5em;
+}
+label input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--leaf);
+}

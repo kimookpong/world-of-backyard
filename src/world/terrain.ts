@@ -70,8 +70,16 @@ export const WATER_Y = (() => {
   return m * 0.5 - 1.5;
 })();
 
+/** ลานซ้อมมือท้ายสวนหลังจุดเริ่ม บ้านของกระสุนพระอินทร์ */
+export const ROLLER_HOME: XZ = [4, 18];
+const YARD = 9;
+export const inYard = (x: number, z: number) => Math.hypot(x - ROLLER_HOME[0], z - ROLLER_HOME[1]) < YARD;
 /** 1 = ดงหญ้า, 0 = ทางเดินหรือลาน */
-export const openness = (x: number, z: number) => {
+export const openness = (x: number, z: number) =>
+  wildness(x, z) *
+  sstep(Math.hypot(x - ROLLER_HOME[0], z - ROLLER_HOME[1]) + (vn(x * 0.25, z * 0.25) - 0.5) * 3, YARD * 0.78, YARD * 1.2);
+/** ความรกก่อนถางลานซ้อม ใช้สุ่มวางของ ของทั้งสวนจึงอยู่ที่เดิม */
+export const wildness = (x: number, z: number) => {
   if (isCave(x)) return 0;
   let m = sstep(Math.abs(x - pathX(z)) + (vn(x * 0.3, z * 0.3) - 0.5) * 3, 2.6, 7.5);
   for (const [cx, cz, r] of CLEAR)
@@ -306,7 +314,7 @@ export const RESOURCES: ResourceNode[] = (() => {
         )
       )
         continue;
-      if (openness(x, z) > 0.72 || channelDist(x, z) < 6.5 || Math.hypot(x - PUDDLE.x, z - PUDDLE.z) < 13) continue;
+      if (wildness(x, z) > 0.72 || channelDist(x, z) < 6.5 || Math.hypot(x - PUDDLE.x, z - PUDDLE.z) < 13) continue;
       if (Math.abs(p.v) < 19 && p.u > -6 && p.u < POT.length) continue;
       if (ROCKS.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 1.2) || out.some((o) => Math.hypot(o.x - x, o.z - z) < 4.5))
         continue;

@@ -6,6 +6,7 @@ import { caveCeil, inCave, isCave } from './world/cave';
 import { cave } from './gfx/cave.js';
 import { ANT } from './gfx/ants.js';
 import { createNest } from './nest.js';
+import { createFight } from './fight.js';
 import { LOD, QS, U, camera, lamp, quality, renderer, scene, setTime, sky, sun, uCam, uCat, uPlayer } from './gfx/stage.js';
 import './gfx/ground.js';
 import './gfx/grass.js';
@@ -16,6 +17,7 @@ import './gfx/particles.js';
 import { cat } from './gfx/cat.js';
 import { hero } from './gfx/hero.js';
 import * as X from './gfx/things.js';
+import { roller } from './gfx/foes.js';
 import { post, scenePass, uFocus, uHurt, uRange } from './gfx/post.js';
 import { Bird, Cat, Lady, LostAnts, Mouse, Rhino, Spider } from './creatures/brains';
 import {
@@ -51,7 +53,7 @@ let st = freshSave();
 let mode = 'title', // title | play | cut
   greet = 1;
 let move = 'foot'; // foot | spring | lady | cat
-const settings = { quality, volume: 0.7, ...JSON.parse(localStorage.getItem('wob.settings') || '{}') };
+const settings = { quality, volume: 0.7, gentle: false, ...JSON.parse(localStorage.getItem('wob.settings') || '{}') };
 const world = new World();
 world.shards = W.SHARDS.map(([x, z]) => ({ x, z, r: 3.4, down: false }));
 const sig = new Signals();
@@ -80,7 +82,7 @@ const pl = {
   hurt: 0,
   grace: 0,
 };
-const cam = { yaw: 0.12, pitch: 0.2, dist: 7.8, auto: 0, room: 1 };
+const cam = { yaw: 0.12, pitch: 0.2, dist: 7.8, auto: 0, room: 1, duel: 0 };
 /** ผลของชุดที่ใส่อยู่ คำนวณใหม่เมื่อเปลี่ยนชุด */
 let fx = O.effects(O.BASIC);
 /** หน้าต่างแต่งตัว: ช่องที่ดูอยู่ มุมที่ผู้เล่นหมุน และน้ำหนักการหันหน้าหากล้อง */
@@ -169,6 +171,7 @@ async function blackout(fn) {
   pl.v.set(0, 0, 0);
   pl.fall = pl.hurt = 0;
   pl.grace = 5;
+  fight.reset();
   await wait(0.5);
   ui.fade(false);
   mode = 'play';
@@ -182,7 +185,7 @@ function warp(x, z) {
 }
 const homeSpot = () => (st.camp ? [st.camp.x + Math.sin(st.camp.yaw) * 1.2, st.camp.z + Math.cos(st.camp.yaw) * 1.2] : W.SPAWN);
 function hurt(n) {
-  st.body.hp = Math.max(0, st.body.hp - n * fx.pain);
+  st.body.hp = Math.max(0, st.body.hp - n * fx.pain * (settings.gentle ? 0.5 : 1));
   pl.hurt = 1;
   sfx.hurt();
 }
@@ -351,6 +354,7 @@ function interactable() {
         save()
       ),
     );
+  fight.pick(add);
   if (!st.flags.rang) add(...X.bell.position.toArray(), 4, 'สั่นกระดิ่ง', ringBell, -2);
   add(
     ELDER_AT[0],
@@ -380,6 +384,8 @@ function interactable() {
 function advice() {
   const f = st.flags;
   if (f.repaired) return 'หนูเจอชื่อปู่ในรังมดแล้วสินะ แสงแรกของเช้าขึ้นถึงยอดมะม่วงก่อนใครเสมอ';
+  if (st.tools.includes('spear') && !found.has('roller'))
+    return 'ทำหอกแล้วรึ ลองไปซ้อมกับกระสุนพระอินทร์ท้ายสวนทางใต้สิ มันกลิ้งใส่เบาๆ พอมันมึนแล้วค่อยจิ้ม';
   if (f.done) return 'รอยร้าวแบบนั้น มีแต่ราชินีมดที่ซ่อมได้ ปากรังเป็นเนินดินทางตะวันออกของฝั่งเรานี่เอง';
   if (!f.camp) return 'ใบไม้สามใบกับฟางหนึ่งเส้น พับเป็นที่พักได้ แดดร่มเมื่อไหร่รีบเข้าไปนะ';
   if (!f.antsHome && !f.north) return 'มดทางตะวันตกเดินวนเป็นวงอยู่ เพราะกลิ่นนำทางของมันขาด ลากกลิ่นน้ำหวานพามันกลับไปที่ขบวนริมน้ำสิ';
@@ -433,6 +439,8 @@ function make(c) {
     ui.toast('ที่พักเสร็จแล้ว ข้างในอุ่นและปลอดภัย');
   } else st.tools.push(c);
   if (c === 'lantern') lit = true;
+  if (c === 'spear') ui.toast('คลิกหรือ X เพื่อจิ้ม กดค้างเพื่อจิ้มแรง มีคู่ซ้อมอยู่ทางใต้ของที่เริ่มต้น');
+  if (c === 'glider') ui.toast('กด Space ค้างกลางอากาศเพื่อร่อน กด Z ค้างเพื่อกางกันข้างหน้า');
   save();
 }
 
@@ -463,11 +471,13 @@ addEventListener('keydown', (e) => {
   }
   keys[e.code] = true;
   if (e.repeat || !inPlay()) return;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') fight.shiftDown(tAbs);
   const on = {
     KeyE: () => interactable()?.act(),
     Digit1: () => use('berry'),
     Digit2: () => use('dew'),
-    KeyX: poke,
+    KeyX: () => fight.attack(true),
+    KeyT: fight.roll,
     KeyG: throwPebble,
     KeyM: () => (unlock(), openMap(mapState())),
     KeyC: () => move === 'foot' && (pl.sneak = !pl.sneak),
@@ -480,11 +490,19 @@ addEventListener('keydown', (e) => {
   }[e.code];
   on?.();
 });
-addEventListener('keyup', (e) => (keys[e.code] = false));
-addEventListener('blur', () => Object.keys(keys).forEach((k) => (keys[k] = false)));
+addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if (e.code === 'KeyX') fight.attack(false);
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') fight.shiftUp(tAbs);
+});
+addEventListener('blur', () => {
+  Object.keys(keys).forEach((k) => (keys[k] = false));
+  fight.release();
+});
 document.addEventListener('pointerlockchange', () => {
   const was = locked;
   locked = document.pointerLockElement === el;
+  if (!locked) fight.attack(false, true);
   if (was && !locked && inPlay()) openPause(); // Esc ปล่อยเมาส์ = พัก
 });
 const unlock = () => {
@@ -539,6 +557,11 @@ function openPause() {
     marbles: st.marbles.length,
     quality: settings.quality,
     volume: settings.volume,
+    gentle: settings.gentle,
+    onGentle(v) {
+      settings.gentle = v;
+      store();
+    },
     onQuality(q) {
       settings.quality = q;
       store();
@@ -563,11 +586,11 @@ const store = () => localStorage.setItem('wob.settings', JSON.stringify(settings
 el.addEventListener('pointerdown', (e) => {
   if (mode === 'title') return;
   if (e.button === 2) beamBtn = true;
-  else if (locked) poke();
+  else if (locked) fight.attack(true, true);
   else if (inPlay() && e.pointerType === 'mouse') el.requestPointerLock?.()?.catch?.(() => {});
   if (e.pointerType !== 'mouse') el.setPointerCapture(e.pointerId);
 });
-el.addEventListener('pointerup', (e) => e.button === 2 && (beamBtn = false));
+el.addEventListener('pointerup', (e) => (e.button === 2 ? (beamBtn = false) : fight.attack(false, true)));
 el.addEventListener('contextmenu', (e) => e.preventDefault());
 el.addEventListener('pointermove', (e) => {
   if (mode !== 'play' || (!locked && !e.buttons)) return;
@@ -584,15 +607,6 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-function poke() {
-  if (!st.tools.includes('spear') || move !== 'foot' || hero.poke > 0) return;
-  hero.poke = 1;
-  sfx.poke();
-  if (Math.hypot(spiderB.x - pl.p.x, spiderB.z - pl.p.z) < 6.5 && spiderB.state !== 'den') {
-    spiderB.scare();
-    ui.toast('แมงมุมถอยกลับรังไปแล้ว');
-  }
-}
 const pebbleMesh = new THREE.Mesh(
   new THREE.IcosahedronGeometry(0.22, 1),
   new THREE.MeshStandardNodeMaterial({ color: '#8d877a' }),
@@ -665,6 +679,19 @@ const nest = createNest({
   },
 });
 
+const fight = createFight({
+  st: () => st,
+  fx: () => fx,
+  spider: () => spiderB,
+  onFoot: () => move === 'foot' && mode === 'play',
+  surface,
+  pl,
+  cam,
+  sig,
+  keys,
+  hurt,
+});
+
 /* ---------- การเคลื่อนที่ ---------- */
 const prev = V();
 function input() {
@@ -682,13 +709,15 @@ const bound = (p) => {
   p.z = clamp(p.z, W.BOUNDS.z0, W.BOUNDS.z1);
 };
 function moveFoot(dt, inp) {
+  const act = fight.control(dt, inp, inPlay());
+  if (mode !== 'play') return 0;
   const p = pl.p,
     v = pl.v,
-    run = (keys.ShiftLeft || keys.ShiftRight) && !pl.sneak && st.body.stamina > 3 && inp.mag > 0,
+    run = act.pace === 1 && (keys.ShiftLeft || keys.ShiftRight) && !pl.sneak && st.body.stamina > 3 && inp.mag > 0,
     gliding = keys.Space && inPlay() && st.tools.includes('glider') && !pl.ground && v.y < 0;
   const depth = W.waterDepth(p.x, p.z),
     wade = pl.ground && depth > 0.15 ? 0.55 : 1,
-    sp = (pl.sneak ? 2.5 : run ? 9.5 * fx.run : 5.2) * wade;
+    sp = (pl.sneak ? 2.5 : run ? 9.5 * fx.run : 5.2) * wade * act.pace;
   if (gliding) {
     v.x = lerp(v.x, inp.mag ? inp.dx * 8 : v.x, damp(2, dt));
     v.z = lerp(v.z, inp.mag ? inp.dz * 8 : v.z, damp(2, dt));
@@ -699,11 +728,12 @@ function moveFoot(dt, inp) {
       v.x = lerp(v.x, inp.dx * sp * (inp.mag ? 1 : 0), k);
       v.z = lerp(v.z, inp.dz * sp * (inp.mag ? 1 : 0), k);
     }
+    if (act.dash && pl.ground) [v.x, v.z] = [act.dash[0] * wade, act.dash[1] * wade];
     v.y -= 30 * dt;
   }
   pl.coyote = pl.ground ? 0.1 : pl.coyote - dt;
   pl.jump = Math.max(0, (pl.jump ?? 0) - dt);
-  if (pl.jump > 0 && pl.coyote > 0) {
+  if (pl.jump > 0 && pl.coyote > 0 && act.pace === 1) {
     v.y = 12.5;
     pl.ground = false;
     pl.coyote = pl.jump = 0;
@@ -733,7 +763,7 @@ function moveFoot(dt, inp) {
     v.y = 0;
     pl.ground = true;
   } else pl.ground = false;
-  if (inp.mag) pl.yaw = angTo(pl.yaw, Math.atan2(inp.dx, inp.dz), damp(11, dt));
+  if (inp.mag && !act.aim) pl.yaw = angTo(pl.yaw, Math.atan2(inp.dx, inp.dz), damp(11, dt));
   // เสียงฝีเท้า = แรงสั่น
   const speed = Math.hypot(v.x, v.z);
   if (pl.ground && speed > 0.8) {
@@ -861,15 +891,28 @@ function moveCamera(dt, t, inp) {
   } else {
     const big = move === 'cat' ? 9 : move === 'lady' ? 1.75 : move === 'spring' ? 1.5 : 1;
     cam.auto -= dt;
-    if (inp.mag && cam.auto <= 0 && inp.iz >= 0 && move !== 'spring')
+    const foe = move === 'foot' ? fight.rival(12)?.[1] : null;
+    // กำลังสู้: กล้องถอยและยกขึ้น เลื่อนไปอยู่ด้านหลังเรา ให้เห็นศัตรูเสมอ
+    cam.duel = lerp(cam.duel, foe ? 1 : 0, damp(foe ? 3 : 1.5, dt));
+    if (foe && cam.auto <= 0) cam.yaw = angTo(cam.yaw, Math.atan2(pl.p.x - foe.x, pl.p.z - foe.z), damp(2.2, dt));
+    else if (inp.mag && cam.auto <= 0 && inp.iz >= 0 && move !== 'spring')
       cam.yaw = angTo(cam.yaw, (move === 'cat' ? catB.yaw : pl.yaw) + Math.PI, damp(1.3, dt));
     foc.copy(move === 'cat' ? cat.pos : pl.p);
     foc.y += move === 'cat' ? 25 : move === 'lady' ? 2.6 : 1.55;
-    const cp = Math.cos(cam.pitch),
+    if (foe) {
+      cam.fx = foe.x - pl.p.x;
+      cam.fz = foe.z - pl.p.z;
+    }
+    if (cam.duel > 0.01) {
+      foc.x += (cam.fx ?? 0) * 0.26 * cam.duel;
+      foc.z += (cam.fz ?? 0) * 0.26 * cam.duel;
+    }
+    const pitch = lerp(cam.pitch, Math.max(cam.pitch, 0.4), cam.duel),
+      cp = Math.cos(pitch),
       inside = insidePot(foc.x, foc.z);
-    let D = cam.dist * big;
+    let D = cam.dist * big * (1 + 0.28 * cam.duel);
     if (inside) D = Math.min(D, 5.5);
-    tgt.set(foc.x + Math.sin(cam.yaw) * cp * D, foc.y + Math.sin(cam.pitch) * D, foc.z + Math.cos(cam.yaw) * cp * D);
+    tgt.set(foc.x + Math.sin(cam.yaw) * cp * D, foc.y + Math.sin(pitch) * D, foc.z + Math.cos(cam.yaw) * cp * D);
     if (inside) {
       const a = W.toPot(tgt.x, tgt.z);
       [tgt.x, tgt.z] = W.fromPot(Math.max(1.6, a.u), clamp(a.v, -9, 9));
@@ -892,6 +935,10 @@ function moveCamera(dt, t, inp) {
     cam.snap = false;
   }
   camera.lookAt(look);
+  if (fight.jolt > 0.01) {
+    camera.position.x += Math.sin(t * 71) * fight.jolt * 0.1;
+    camera.position.y += Math.sin(t * 89) * fight.jolt * 0.1;
+  }
   const free = window.__game?.free;
   if (free) {
     camera.position.set(...free[0]);
@@ -987,6 +1034,8 @@ function updateGarden(dt, t, p) {
     // ตัวที่บินอยู่หรือลงโพรงไปแล้วต้องไม่ดันผู้เล่นบนพื้น
     ...(mouseB.state === 'hidden' ? [] : [{ x: mouse.pos.x, z: mouse.pos.z, r: 3.2 }]),
     ...(birdB.y > 0.4 ? [] : [{ x: bird.pos.x, z: bird.pos.z, r: 2.6 }]),
+    ...(spiderB.state === 'lunge' ? [] : [{ x: spiderB.x, z: spiderB.z, r: 1.9 }]),
+    ...(['roll', 'leave', 'gone'].includes(fight.roller.state) ? [] : [{ x: fight.roller.x, z: fight.roller.z, r: 1.9 }]),
     ...(move === 'lady' ? [] : [{ x: ladyB.x, z: ladyB.z, r: 2.8 }]),
     ...(catB.state === 'pounce' || cut
       ? []
@@ -997,8 +1046,9 @@ function updateGarden(dt, t, p) {
 const LAMP_LIGHT = lamp.color.clone(),
   CAP_LIGHT = new THREE.Color('#9fe8dc');
 const m4 = new THREE.Matrix4();
-function step(dt, t) {
+function step(real, t) {
   tAbs = t;
+  const dt = fight.time(real);
   const inp = input(),
     live = inPlay();
   let exert = 0;
@@ -1042,7 +1092,16 @@ function step(dt, t) {
   if (live) {
     S.tickBody(
       st.body,
-      { night: below ? 0 : night, sheltered, lantern: lit, wet: pl.wet > 0, exert, cold: fx.chill, tire: fx.tire },
+      {
+        night: below ? 0 : night,
+        sheltered,
+        lantern: lit,
+        wet: pl.wet > 0,
+        exert,
+        cold: fx.chill,
+        tire: fx.tire,
+        winded: fight.f.breath > 0 || fight.f.guarding,
+      },
       dt,
     );
     if (st.body.hp <= 0) return void faint();
@@ -1102,6 +1161,8 @@ function step(dt, t) {
     airborne: move === 'lady' || (move === 'spring' && pl.climb > 0.5),
     trust: fx.trust,
     birdEye: fx.birdEye,
+    armed: st.tools.includes('spear') || st.tools.includes('glider'),
+    ease: settings.gentle ? 1.5 : 1,
   };
   if (below) {
     const was = mode;
@@ -1147,23 +1208,22 @@ function step(dt, t) {
       const bd = birdB.update(me, night, sheltered, dt);
       if (bd === 'shadow') sfx.alert();
       if (bd === 'miss') ui.toast('นกมองหาไม่เจอ บินกลับไปแล้ว');
-      if (bd === 'caught' && pl.grace <= 0 && mode === 'play') return void snatched();
+      if (bd === 'caught' && pl.grace <= 0 && mode === 'play' && !(move === 'foot' && fight.bird(birdB))) return void snatched();
       if (mouseB.update(sig, me, dt) === 'startled') ui.toast('หนูตกใจวิ่งลงโพรง ย่องเข้าหามันเบาๆ');
       const sp = spiderB.update(sig, me, night, st.camp ? [st.camp.x, st.camp.z] : null, dt);
       if (sp === 'notice') sfx.alert();
-      if (sp === 'bite' && pl.grace <= 0) {
-        hurt(20);
-        pl.v
-          .set(p.x - spiderB.x, 0, p.z - spiderB.z)
-          .setLength(11)
-          .setY(7);
-        pl.ground = false;
-      }
+      fight.spider(sp, spiderB);
+      fight.updateRoller(me, night, dt);
     }
   }
   sig.endFrame();
-  if (!below) updateGarden(dt, t, p);
-  else world.movers = [];
+  if (!below) {
+    updateGarden(dt, t, p);
+    fight.draw(dt, t, camera);
+  } else {
+    world.movers = [];
+    fight.hide();
+  }
 
   /* ของในโลก */
   X.updateRings(dt);
@@ -1223,7 +1283,7 @@ function step(dt, t) {
       t,
       move === 'spring' ? 'spring' : pl.ground || mode !== 'play' ? 'ground' : glide ? 'glide' : 'air',
       mode === 'play' ? speed : 0,
-      { sneak: pl.sneak, pose: !!dressing },
+      { sneak: pl.sneak, pose: !!dressing, fight: fight.look(), alert: fight.rival() !== null },
     );
   }
 
@@ -1301,8 +1361,8 @@ function step(dt, t) {
           ? 'เงานกวนอยู่เหนือหัว รีบหลบใต้เห็ดหรือหญ้าสูงแล้วนิ่งไว้'
           : catB.suspicion > 0.3 && ['look', 'sit', 'walk'].includes(catB.state) && north
             ? 'ส้มได้ยินอะไรบางอย่าง หยุดนิ่งไว้'
-            : spiderB.state === 'hunt'
-              ? 'แมงมุมกำลังตามเสียงเท้า'
+            : fight.tip() || spiderB.state === 'hunt'
+              ? fight.tip() || 'แมงมุมกำลังตามเสียงเท้า'
               : st.body.warm < 25
                 ? 'หนาวมาก เข้าที่พักหรือเปิดโคม'
                 : cover && north && !st.flags.done
@@ -1327,6 +1387,7 @@ function step(dt, t) {
       night,
       fly: move === 'lady' ? fly : null,
       lit,
+      fighting: !below && fight.rival() !== null,
     });
     cardWait -= dt;
     const deep = below && nest.seen();
@@ -1342,6 +1403,7 @@ function step(dt, t) {
       ['bird', bird.pos, 24],
       ['cat', cat.pos, 62],
       ['spider', X.spider.pos, night > 0.5 ? 18 : 6],
+      ...(fight.roller.state === 'gone' ? [] : [['roller', roller.pos, 11]]),
     ])
       if (nearTo(o, r)) discover(id);
     if (flies.some((b) => nearTo(b.pos, 11))) discover('butterfly');
@@ -1451,6 +1513,7 @@ function cull() {
   keeps.forEach((k) => (k.o.visible = !st.outfit.picked.includes(k.id) && near(k.x, k.z, 60)));
   for (const b of [snail, rhino, jewel, dragon, mouse, bird, X.spider, ...flies, ...bees])
     b.g.visible = near(b.pos.x, b.pos.z, 95) && !(b === mouse && mouseB.state === 'hidden');
+  if (!near(roller.pos.x, roller.pos.z, 80)) roller.g.visible = false;
 }
 
 /* ---------- เริ่ม ---------- */
@@ -1461,8 +1524,13 @@ night = 0;
 step(0.016, 0);
 {
   // เตรียม shader ของทุกอย่างล่วงหน้า รวมของที่ยังไม่โผล่ จะได้ไม่กระตุกกลางเกม
-  const hidden = [];
+  const hidden = [],
+    offscreen = []; // ของนอกจอก็ต้องเตรียม ไม่งั้นกระตุกตอนหันกล้องไปเจอ
   scene.traverse((o) => {
+    if (o.frustumCulled) {
+      offscreen.push(o);
+      o.frustumCulled = false;
+    }
     if (!o.visible) {
       hidden.push(o);
       o.visible = true;
@@ -1478,6 +1546,7 @@ step(0.016, 0);
   renderer.compileAsync = compile;
   post.render();
   hidden.forEach((o) => (o.visible = false));
+  offscreen.forEach((o) => (o.frustumCulled = true));
 }
 prepareMaps();
 stats.compiled = performance.now();
@@ -1611,6 +1680,8 @@ if (import.meta.env.DEV || Q.has('debug'))
       return mark;
     },
     nest,
+    fight,
+    settings,
     get spider() {
       return spiderB;
     },

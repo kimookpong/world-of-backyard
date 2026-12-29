@@ -14,8 +14,8 @@ export const NAMES: Record<keyof Bag, string> = {
 export const TOOLS: Record<Craft, [string, string]> = {
   camp: ['ที่พักใบไม้', 'อุ่น ปลอดภัยจากแมงมุม และนอนข้ามคืนได้ สร้างใหม่ที่ไหนก็ได้'],
   lantern: ['โคมหิ่งห้อย', 'กันแมงมุม ช่วยคลายหนาว ฉายลำแสงล่อด้วงและแมวตอนกลางคืน'],
-  spear: ['หอกหนาม', 'จิ้มให้แมงมุมถอยกลับรัง'],
-  glider: ['ร่มกลีบดอก', 'กดค้าง Space กลางอากาศเพื่อร่อน'],
+  spear: ['หอกหนาม', 'จิ้มให้ศัตรูใจเสียจนถอย กดค้างเพื่อจิ้มแรง'],
+  glider: ['ร่มกลีบดอก', 'กดค้าง Space กลางอากาศเพื่อร่อน กด Z ค้างเพื่อกางกันข้างหน้า'],
 };
 export const SPECIES: Record<string, [string, string, string]> = {
   lady: ['เต่าทอง', 'Coccinellidae', 'ขี้ตกใจ เดินเข้าหาเบาๆ แล้วยืนนิ่ง มันจะยอมให้ขี่'],
@@ -28,6 +28,7 @@ export const SPECIES: Record<string, [string, string, string]> = {
   dragonfly: ['แมลงปอบ้าน', 'Crocothemis servilia', 'เร็วที่สุดบนฟ้าของสวนนี้'],
   firefly: ['หิ่งห้อย', 'Lampyridae', 'ออกมาเฉพาะกลางคืน'],
   spider: ['แมงมุมหมาป่า', 'Lycosidae', 'ไม่ชักใยแต่ไล่ล่า ฟังแรงสั่นจากเท้า และไม่ชอบแสง'],
+  roller: ['กระสุนพระอินทร์', 'Sphaerotheriida', 'ม้วนตัวเป็นลูกกลมเมื่อตกใจ ตัวนี้ชอบกลิ้งชวนประลองตอนกลางวัน'],
   cat: ['ส้ม', 'Felis catus', 'แมวของเราเอง ไม่จำหน้าคนตัวจิ๋ว แต่จำเสียงกระดิ่งของตัวเองได้แม่น'],
   mouse: ['หนูหริ่ง', 'Mus musculus', 'ขี้ตกใจ ย่องเข้าหาแล้วยื่นลูกไม้ให้ มันจะเปิดโพรงลัดให้ใช้'],
   honeypot: ['มดโอ่งน้ำผึ้ง', 'Myrmecocystus', 'ห้อยตัวจากเพดาน เก็บน้ำผึ้งไว้ในท้องให้ทั้งรัง'],
@@ -75,6 +76,7 @@ export interface HudState {
   night: number;
   fly: number | null;
   lit: boolean;
+  fighting: boolean;
 }
 let slots = '';
 export function drawHud(s: HudState) {
@@ -86,7 +88,9 @@ export function drawHud(s: HudState) {
   if (hasMark) L.push('<kbd>H</kbd> ฟังสวน หาทาง');
   if (s.nectar > 0) L.push(`<kbd>Q</kbd> ลากกลิ่น ${Math.ceil(s.nectar)}`);
   if (s.tools.includes('lantern')) L.push(`<kbd>F</kbd> โคม${s.lit ? 'เปิดอยู่ <kbd>V</kbd> ฉายแสง' : ''}`);
-  if (s.tools.includes('spear')) L.push('<kbd>X</kbd> จิ้มหอก');
+  if (s.tools.includes('spear')) L.push('<kbd>X</kbd> จิ้มหอก ค้างไว้จิ้มแรง');
+  if (s.fighting) L.push('<kbd>Shift</kbd> แตะเพื่อกลิ้งหลบ');
+  if (s.fighting && s.tools.includes('glider')) L.push('<kbd>Z</kbd> ค้างเพื่อกางร่มกัน');
   L.push('<kbd>G</kbd> ปากรวด', '<kbd>M</kbd> แผนที่', '<kbd>Tab</kbd> เป้และประดิษฐ์', '<kbd>Esc</kbd> พักและดูปุ่ม');
   if (s.place && s.cloak > 0) L.unshift(`<b class="${s.cloak < 18 ? 'low' : ''}">กลิ่นรัง ${Math.ceil(s.cloak)}%</b>`);
   if (s.fly !== null) L.unshift(`แรงบิน ${Math.max(0, Math.round(s.fly * 100))}%`);
@@ -102,6 +106,27 @@ let threatText = '';
 export const setThreat = (t: string) => {
   if (t !== threatText) $('threat').textContent = threatText = t;
 };
+let foeKey = '';
+/** เกจใจสู้ลอยเหนือหัวศัตรู */
+export function setFoe(
+  f: { name: string; morale: number; windup: number; open: boolean; x: number; y: number } | null,
+  note: string,
+) {
+  const el = $('foe');
+  if (el.hidden !== !f) el.hidden = !f;
+  if (!f) return;
+  const x = Math.min(innerWidth - 110, Math.max(110, f.x)),
+    y = Math.min(innerHeight * 0.7, Math.max(128, f.y));
+  el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  const key = `${f.name}|${note}|${f.morale.toFixed(3)}|${f.windup > 0}|${f.open}`;
+  if (key === foeKey) return;
+  foeKey = key;
+  $('foeName').textContent = f.name;
+  $('foeNote').textContent = note;
+  $('foeBar').style.width = `${f.morale * 100}%`;
+  el.classList.toggle('wind', f.windup > 0);
+  el.classList.toggle('open', f.open);
+}
 let toastT = 0;
 export function toast(t: string) {
   $('toast').textContent = t;
@@ -185,7 +210,8 @@ export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void, o
 const KEYS: [string, string][] = [
   ['W A S D', 'เดิน'],
   ['เมาส์', 'หันกล้อง ล้อเมาส์ซูม'],
-  ['Shift', 'วิ่ง (เสียงดัง)'],
+  ['Shift', 'ค้าง: วิ่ง (เสียงดัง) แตะ: กลิ้งหลบ'],
+  ['T', 'กลิ้งหลบ (ใช้แทนการแตะ Shift)'],
   ['C', 'ย่อง / บินลง'],
   ['Space', 'กระโดด / บินขึ้น / ร่อน'],
   ['E', 'เก็บ คุย ปีน ขี่'],
@@ -193,7 +219,8 @@ const KEYS: [string, string][] = [
   ['F', 'เปิดปิดโคม'],
   ['V', 'ค้างไว้เพื่อฉายแสงไกล'],
   ['G', 'ปากรวดล่อความสนใจ'],
-  ['X', 'จิ้มหอก'],
+  ['คลิก / X', 'จิ้มหอก ค้างแล้วปล่อยคือจิ้มแรง'],
+  ['Z', 'ค้างไว้เพื่อกางร่มกัน'],
   ['R', 'ผิวปากเรียกเต่าทอง'],
   ['H', 'ฟังสวน ให้เกสรลอยนำทาง'],
   ['1 2', 'กิน ดื่ม'],
@@ -205,6 +232,8 @@ export function openPause(o: {
   marbles: number;
   quality: string;
   volume: number;
+  gentle: boolean;
+  onGentle(v: boolean): void;
   onQuality(q: string): void;
   onVolume(v: number): void;
   onReset(): void;
@@ -220,9 +249,11 @@ export function openPause(o: {
     ]
       .map(([v, t]) => `<option value="${v}" ${v === o.quality ? 'selected' : ''}>${t}</option>`)
       .join('')}</select></label><label>เสียง <input type="range" min="0" max="1" step="0.05" value="${o.volume}" /></label>
+    <label><input type="checkbox" ${o.gentle ? 'checked' : ''} /> โหมดเดินเล่น: เจ็บครึ่งเดียว ศัตรูง้างท่านานขึ้น</label>
     <div class="foot"><button data-a="go">เล่นต่อ</button><button class="quiet" data-a="reset">เริ่มใหม่ตั้งแต่ต้น</button></div>`;
   d.querySelector('select')!.onchange = (e) => o.onQuality((e.target as HTMLSelectElement).value);
-  d.querySelector('input')!.oninput = (e) => o.onVolume(+(e.target as HTMLInputElement).value);
+  d.querySelector<HTMLInputElement>('input[type=range]')!.oninput = (e) => o.onVolume(+(e.target as HTMLInputElement).value);
+  d.querySelector<HTMLInputElement>('input[type=checkbox]')!.onchange = (e) => o.onGentle((e.target as HTMLInputElement).checked);
   d.onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (b?.dataset.a === 'go') d.close();

@@ -156,7 +156,34 @@ export function placeWalker(bug, brain, dt, t) {
   bug.place(dt, t);
 }
 export const placeRhino = (b, dt, t) => placeWalker(rhino, b, dt, t);
-export const placeSpider = (b, dt, t) => placeWalker(spider, b, dt, t);
+/** แมงมุม: ยกขาหน้าตั้งการ์ด ง้างแล้วผงะตัวขึ้น พุ่ง แล้วหมอบหอบตอนพลาด */
+const pose = { lift: 0, tip: 0, drop: 0 };
+export function placeSpider(b, dt, t) {
+  placeWalker(spider, b, dt, t);
+  const w = b.windup,
+    tired = b.state === 'recover' || b.state === 'stagger',
+    scared = b.engaged && b.morale < b.max * 0.35 && !tired ? 1 : 0,
+    want = {
+      lift: b.state === 'circle' ? 0.55 : b.state === 'windup' ? 0.6 + w * 0.75 : b.state === 'lunge' ? 0.25 : 0,
+      tip: b.state === 'windup' ? -0.12 - w * 0.5 : b.state === 'lunge' ? 0.28 : tired ? 0.16 : b.state === 'circle' ? -0.1 : 0,
+      drop: tired ? 0.42 : b.state === 'windup' ? w * 0.12 : 0,
+    },
+    q = damp(b.state === 'lunge' ? 30 : 10, dt);
+  for (const k in pose) pose[k] = lerp(pose[k], want[k], q);
+  spider.flinch = Math.max(0, (spider.flinch ?? 0) - dt * 5);
+  spider.body.rotation.set(
+    pose.tip - spider.flinch * 0.3,
+    0,
+    b.state === 'stagger' ? Math.sin(t * 10) * 0.16 : Math.sin(t * 34) * (0.02 * scared + 0.03 * w),
+  );
+  spider.body.position.y -= pose.drop;
+  spider.body.position.z = -spider.flinch * 0.35 - w * 0.4;
+  // สองคู่หน้ายกสูง คู่แรกมากกว่า
+  spider.legs.forEach((l, i) => {
+    if (i < 4) l.rotation.z += pose.lift * (i < 2 ? 1 : 0.4) + (i < 2 ? Math.sin(t * 5 + i * 2) * 0.12 * pose.lift : 0);
+    else if (pose.drop > 0.05) l.rotation.z += pose.drop * 0.3;
+  });
+}
 
 /* ---------- มด: ทุกตัวเดินไปหาจุดหมายของตัวเองด้วยความเร็วจำกัด ---------- */
 const LOST = 12,
