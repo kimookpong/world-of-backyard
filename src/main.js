@@ -4,9 +4,11 @@ import * as W from './world/terrain';
 import { World, insidePot } from './world/colliders';
 import { clearSight } from './world/sight';
 import { caveCeil, inCave, isCave } from './world/cave';
+import { ABYSS, ROOTS, isTree, treeGround } from './world/tree';
 import { cave } from './gfx/cave.js';
 import { ANT } from './gfx/ants.js';
 import { createNest } from './nest.js';
+import { createTree } from './tree.js';
 import { createFight } from './fight.js';
 import { LOD, QS, U, camera, lamp, makeGhosts, renderer, scene, setTime, sky, sun, uCam, uCat, uPlayer } from './gfx/stage.js';
 import './gfx/ground.js';
@@ -18,7 +20,7 @@ import './gfx/particles.js';
 import { cat } from './gfx/cat.js';
 import { hero } from './gfx/hero.js';
 import * as X from './gfx/things.js';
-import { roller } from './gfx/foes.js';
+import { bits, roller, stars } from './gfx/foes.js';
 import { post, ghostPass, scenePass, sceneDepth, uFocus, uHurt, uRange } from './gfx/post.js';
 import { Bird, Cat, Lady, LostAnts, Mouse, Rhino, Spider } from './creatures/brains';
 import {
@@ -101,6 +103,7 @@ let lit = false,
   bridgeSaid = false,
   cut = null,
   lastGoal = '',
+  busy = false, // กำลังเตรียมฉากใหม่หลังจอมืด หยุดวาดไว้ก่อน
   mark = null,
   markName = '',
   sunI = 0;
@@ -116,6 +119,7 @@ function save() {
 }
 function load(s) {
   st = s;
+  aerie.load();
   pl.p.set(s.pos[0], heightAt(...s.pos) + 0.05, s.pos[1]);
   pl.safe.copy(pl.p);
   found.clear();
@@ -165,10 +169,22 @@ function befriend() {
   catB.state = 'friend';
 }
 const wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
-async function blackout(fn) {
+/** prep = งานที่ต้องเสร็จก่อนจึงเปิดจอ เช่นโหลดฉากใหม่ */
+async function blackout(fn, prep = null, then = 'play') {
   mode = 'cut';
   ui.fade(true);
   await wait(0.75);
+  if (prep) {
+    ui.fade(true, 'กำลังปีนขึ้นต้นมะม่วง…');
+    try {
+      await prep();
+    } catch (e) {
+      console.error(e);
+      mode = 'play';
+      ui.fade(false);
+      return void ui.toast('โหลดต้นมะม่วงไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วลองปีนอีกครั้ง');
+    }
+  }
   fn();
   pl.v.set(0, 0, 0);
   pl.fall = pl.hurt = 0;
@@ -176,8 +192,8 @@ async function blackout(fn) {
   fight.reset();
   await wait(0.5);
   ui.fade(false);
-  mode = 'play';
-  save();
+  mode = then;
+  if (then === 'play') save();
 }
 function warp(x, z) {
   cam.snap = true;
@@ -196,6 +212,13 @@ function nextMorning() {
   st.clock = 0.01;
 }
 function faint() {
+  if (isTree(pl.p.x))
+    return blackout(() => {
+      S.faint(st.body, st.bag);
+      nextMorning();
+      aerie.faint();
+      ui.toast('มดช่างเย็บช่วยกันแบกเรามาวางในที่อุ่น ของในเป้หล่นหายไปครึ่งหนึ่ง');
+    });
   if (isCave(pl.p.x))
     return blackout(() => {
       S.faint(st.body, st.bag);
@@ -308,6 +331,12 @@ function interactable() {
     nest.interact(add);
     return c.sort((a, b) => a.d - b.d)[0] ?? null;
   }
+  if (isTree(p.x)) {
+    fight.pick(add);
+    aerie.interact(add);
+    return c.sort((a, b) => a.d - b.d)[0] ?? null;
+  }
+  if (st.flags.repaired) add(ROOTS[0], p.y, ROOTS[1], 7, 'ปีนขึ้นต้นมะม่วง', aerie.enter);
   if (st.flags.done) add(W.ANTHILL[0], p.y, W.ANTHILL[1], 7, 'ลงไปในรังมด', nest.enter);
   for (const r of W.RESOURCES) if (!respawn.has(r.id)) add(r.x, heightAt(r.x, r.z), r.z, 2.1, PICK[r.kind], () => gather(r));
   for (const [x, z] of W.NECTAR)
@@ -385,6 +414,7 @@ function interactable() {
 }
 function advice() {
   const f = st.flags;
+  if (f.home) return 'กลับไปตัวโตแล้วยังอุตส่าห์แวะมา ปู่ของหนูก็ทำแบบนี้แหละ';
   if (f.repaired) return 'หนูเจอชื่อปู่ในรังมดแล้วสินะ แสงแรกของเช้าขึ้นถึงยอดมะม่วงก่อนใครเสมอ';
   if (st.tools.includes('spear') && !found.has('roller'))
     return 'ทำหอกแล้วรึ ลองไปซ้อมกับกระสุนพระอินทร์ท้ายสวนทางใต้สิ มันกลิ้งใส่เบาๆ พอมันมึนแล้วค่อยจิ้ม';
@@ -426,6 +456,7 @@ function make(c) {
       !pl.ground ||
       insidePot(x, z) ||
       isCave(x) ||
+      isTree(x) ||
       W.channelDist(x, z) < 8 ||
       W.waterDepth(x, z) > 0 ||
       Math.hypot(x - ELDER_AT[0], z - ELDER_AT[1]) < 7
@@ -485,7 +516,12 @@ addEventListener('keydown', (e) => {
     KeyC: () => move === 'foot' && (pl.sneak = !pl.sneak),
     KeyH: () => (mark ? X.guide() : ui.toast('ไม่ได้ยินอะไรเป็นพิเศษ')),
     KeyF: () => (st.tools.includes('lantern') ? (lit = !lit) : ui.toast('ยังไม่มีโคม ทำได้จากยางไม้กับฟาง')),
-    KeyR: () => ladyB.state === 'friend' && move === 'foot' && !isCave(pl.p.x) && (sfx.whistle(), (ladyB.calling = true)),
+    KeyR: () =>
+      ladyB.state === 'friend' &&
+      move === 'foot' &&
+      !isCave(pl.p.x) &&
+      !isTree(pl.p.x) &&
+      (sfx.whistle(), (ladyB.calling = true)),
     Space: () => (pl.jump = 0.12),
     Escape: openPause,
     KeyP: openPause,
@@ -601,9 +637,9 @@ function throwPebble() {
   const a = cam.yaw + Math.PI,
     up = 9 + clamp(0.35 - cam.pitch, 0, 0.7) * 12;
   pebble = { p: pl.p.clone().add(V(0, 1.6, 0)), v: V(Math.sin(a) * 19, up, Math.cos(a) * 19) };
-  const pit = isCave(pl.p.x) && nest.pitAhead(a);
+  const pit = isCave(pl.p.x) ? nest.pitAhead(a) : isTree(pl.p.x) ? aerie.stalkAhead(a) : null;
   if (pit) {
-    // เล็งก้นหลุมทรายให้เอง: เวลาตกจากความสูงต่าง แล้วหารระยะ
+    // เล็งก้นหลุมทรายหรือขั้วมะม่วงให้เอง: เวลาตกจากความสูงต่าง แล้วหารระยะ
     const dy = pit.y - pebble.p.y,
       T = (up + Math.sqrt(Math.max(1, up * up - 60 * dy))) / 30;
     pebble.v.set((pit.x - pebble.p.x) / T, up, (pit.z - pebble.p.z) / T);
@@ -612,7 +648,7 @@ function throwPebble() {
   hero.toss = 1;
 }
 
-/* ---------- สองโลก: สวนกับรังมด แสดงทีละโลก ---------- */
+/* ---------- สามโลก: สวน รังมด และต้นมะม่วง แสดงทีละโลก ---------- */
 const surface = new THREE.Group();
 {
   const both = new Set([
@@ -620,6 +656,9 @@ const surface = new THREE.Group();
     sun,
     sun.target,
     lamp,
+    sky,
+    bits,
+    stars,
     hero.g,
     pebbleMesh,
     X.scentMesh,
@@ -637,6 +676,18 @@ for (const k of keeps) {
   X.halo(k.o, 1.1, 5.5);
   surface.add(k.o);
 }
+function startCut(c) {
+  mode = 'cut';
+  cut = c;
+  document.body.classList.add('scene');
+}
+function endCut() {
+  mode = 'play';
+  cut = null;
+  cam.room = 0.5;
+  document.body.classList.remove('scene');
+  save();
+}
 const nest = createNest({
   st: () => st,
   pl,
@@ -648,32 +699,94 @@ const nest = createNest({
   hurt,
   light: (on) => (lit = on),
   found: () => found.size,
-  startCut(c) {
-    mode = 'cut';
-    cut = c;
-    document.body.classList.add('scene');
-  },
-  endCut() {
-    mode = 'play';
-    cut = null;
-    cam.room = 0.5;
-    document.body.classList.remove('scene');
-    save();
-  },
+  startCut,
+  endCut,
 });
 
 const fight = createFight({
   st: () => st,
   fx: () => fx,
   spider: () => spiderB,
+  tree: () => aerie,
   onFoot: () => move === 'foot' && mode === 'play',
-  surface,
+  scene,
   pl,
   cam,
   sig,
   keys,
   hurt,
 });
+
+/* ---------- ต้นมะม่วง: ภาพโหลดเมื่อปีนครั้งแรก ---------- */
+const aerie = createTree({
+  st: () => st,
+  pl,
+  cam,
+  sig,
+  keys,
+  world,
+  fight,
+  cave,
+  save,
+  blackout,
+  warp,
+  light: (on) => (lit = on),
+  found: () => found.size,
+  startCut,
+  endCut,
+  rest() {
+    nextMorning();
+    st.body.food = Math.max(20, st.body.food - 16);
+    st.body.water = Math.max(20, st.body.water - 18);
+    st.body.warm = st.body.stamina = 100;
+    st.body.hp = Math.min(100, st.body.hp + 45);
+  },
+  /** เตรียม shader ของต้นไม้ให้ครบก่อนเปิดจอ */
+  async adopt(group) {
+    for (const [i, m] of W.MARBLES.entries()) if (isTree(m.x)) group.add(X.marbles[i]);
+    busy = true;
+    await Promise.resolve();
+    const was = [surface.visible, cave.visible];
+    surface.visible = cave.visible = false;
+    group.visible = true;
+    makeGhosts(sceneDepth, group);
+    setTime(Math.max(0, night));
+    try {
+      await compile(group);
+    } finally {
+      [surface.visible, cave.visible] = was;
+      group.visible = false;
+      night = -1;
+      busy = false;
+    }
+    treeGroup = group;
+  },
+  /** กลับถึงบ้าน: ยืนตัวเท่าเดิมกลางสวนตอนเช้า */
+  home() {
+    nextMorning();
+    warp(...W.SPAWN);
+    hero.g.visible = false;
+    catB.state = 'friend';
+    [catB.x, catB.z, catB.yaw] = [9, -24, 0.15];
+  },
+  homeCam(c, pos, look) {
+    const k = Math.min(1, c.t / 16);
+    [catB.x, catB.z, catB.yaw, catB.speed] = [9, -24, -0.1, 0];
+    // ยืนมองจากระดับสายตาคน แล้วค่อยๆ นั่งยองลงหาส้ม
+    const s = k * k * (3 - 2 * k);
+    pos.set(-6 + s * 9, 92 - s * 44, 52 - s * 14);
+    look.set(4 + s * 4, 4 + s * 6, -34 + s * 6);
+    U.fogD.value = 0.0012;
+  },
+  homeDone() {
+    night = -1;
+    hero.g.visible = true;
+    warp(...W.SPAWN);
+    pl.yaw = Math.PI;
+    cam.yaw = 0.12;
+  },
+});
+let treeGroup = null;
 
 /* ---------- การเคลื่อนที่ ---------- */
 const prev = V();
@@ -687,7 +800,7 @@ function input() {
   return { mag, ix, iz, dx: (fx * iz - fz * ix) / (mag || 1), dz: (fz * iz + fx * ix) / (mag || 1) };
 }
 const bound = (p) => {
-  if (isCave(p.x)) return;
+  if (isCave(p.x) || isTree(p.x)) return;
   p.x = clamp(p.x, W.BOUNDS.x0, W.BOUNDS.x1);
   p.z = clamp(p.z, W.BOUNDS.z0, W.BOUNDS.z1);
 };
@@ -697,14 +810,22 @@ function moveFoot(dt, inp) {
   const p = pl.p,
     v = pl.v,
     run = act.pace === 1 && (keys.ShiftLeft || keys.ShiftRight) && !pl.sneak && st.body.stamina > 3 && inp.mag > 0,
-    gliding = keys.Space && inPlay() && st.tools.includes('glider') && !pl.ground && v.y < 0;
+    aloft = isTree(p.x),
+    lift = aloft ? aerie.lift(p, tAbs) : 0,
+    gliding = keys.Space && inPlay() && st.tools.includes('glider') && !pl.ground && (v.y < 0 || lift > 0);
   const depth = W.waterDepth(p.x, p.z),
     wade = pl.ground && depth > 0.15 ? 0.55 : 1,
     sp = (pl.sneak ? 2.5 : run ? 9.5 * fx.run : 5.2) * wade * act.pace;
   if (gliding) {
     v.x = lerp(v.x, inp.mag ? inp.dx * 8 : v.x, damp(2, dt));
     v.z = lerp(v.z, inp.mag ? inp.dz * 8 : v.z, damp(2, dt));
-    v.y = Math.max(v.y - 9 * dt, lerp(v.y, (st.flags.feather ? -3.1 : -4.6) * fx.fall, damp(5, dt)));
+    const sink = (st.flags.feather ? -3.1 : -4.6) * fx.fall;
+    v.y =
+      lift > 0
+        ? lerp(v.y, lerp(sink, 10, lift), damp(4, dt))
+        : v.y > 0
+          ? v.y - 30 * dt
+          : Math.max(v.y - 9 * dt, lerp(v.y, sink, damp(5, dt)));
   } else {
     const k = damp(pl.ground ? 11 : 1.6, dt);
     if (pl.ground || inp.mag) {
@@ -726,6 +847,7 @@ function moveFoot(dt, inp) {
   prev.copy(p);
   p.addScaledVector(v, dt);
   bound(p);
+  world.tree.hold = pl.sneak && pl.ground;
   world.resolve(p, prev);
   if (isCave(p.x)) {
     const top = caveCeil(p.x, p.z) - 2.2;
@@ -756,6 +878,11 @@ function moveFoot(dt, inp) {
       sfx.step(pl.sneak ? 0 : run ? 1 : 0.35);
       if (!pl.sneak) run ? shake(p.x, p.z, 14 * fx.noise, false) : sig.shake(p.x, p.z, 5 * fx.noise);
     }
+  }
+  if (aloft) {
+    if (pl.ground && g.main) pl.safe.copy(p);
+    else if (p.y < pl.safe.y - 32 || p.y < ABYSS + 8) aerie.fell();
+    return run ? 1 : 0;
   }
   // น้ำ
   if (depth > 0 && p.y < W.WATER_Y) pl.wet = 8;
@@ -860,10 +987,12 @@ function moveCamera(dt, t, inp) {
     tgt.y = heightAt(tgt.x, tgt.z) + 1.75 + Math.sin(a * 3) * 0.1;
     camera.position.lerp(tgt, t < 0.2 ? 1 : damp(2, dt));
     look.set(-3.3, heightAt(0, -6) + 3.6, -8);
-  } else if (cut?.stage === 'nest') {
-    nest.cutCamera(cut, tgt, foc);
-    camera.position.lerp(tgt, damp(2.5, dt));
-    look.lerp(foc, damp(4, dt));
+  } else if (cut?.cam) {
+    cut.cam(cut, tgt, foc);
+    const first = !cut.set;
+    cut.set = true;
+    camera.position.lerp(tgt, first && cut.focus > 20 ? 1 : damp(2.5, dt));
+    look.lerp(foc, first && cut.focus > 20 ? 1 : damp(4, dt));
   } else if (cut) {
     // มองจากก้นกระถางออกไปที่ปากกระถาง
     const [x, z] = W.fromPot(2.8, 1.8),
@@ -895,7 +1024,7 @@ function moveCamera(dt, t, inp) {
     let D = cam.dist * big * (1 + 0.28 * cam.duel);
     if (inside) D = Math.min(D, 5.5);
     // ตัวสัตว์ใหญ่ขวางกล้อง: เงยข้าม ขยับเข้า แล้วค่อยๆ หมุนออกด้านที่โล่ง
-    const free = inside || isCave(foc.x) ? null : clearSight(foc, cam.yaw, pitch, D, bulk());
+    const free = inside || isCave(foc.x) || isTree(foc.x) ? null : clearSight(foc, cam.yaw, pitch, D, bulk());
     if (free?.turn && cam.auto <= 0) cam.yaw += free.turn * 0.7 * dt;
     cam.lift = lerp(cam.lift, free ? free.pitch - pitch : 0, cam.snap ? 1 : damp(free?.turn ? 8 : 2, dt));
     const near = free ? free.dist / D : 1;
@@ -920,7 +1049,9 @@ function moveCamera(dt, t, inp) {
       cam.room = k < cam.room ? k : lerp(cam.room, k, damp(3, dt));
       tgt.lerpVectors(foc, tgt, cam.room);
     }
-    tgt.y = Math.max(tgt.y, heightAt(tgt.x, tgt.z) + 0.75, W.channelDist(tgt.x, tgt.z) < 7 ? W.WATER_Y + 0.6 : -99);
+    // บนต้นไม้ กิ่งที่อยู่สูงกว่ามากไม่ใช่พื้นของกล้อง ให้ลอดใต้ไปได้
+    const under = isTree(foc.x) ? (treeGround(tgt.x, tgt.z, Math.max(tgt.y, foc.y), 1.6)?.y ?? ABYSS) : heightAt(tgt.x, tgt.z);
+    tgt.y = Math.max(tgt.y, under + 0.75, W.channelDist(tgt.x, tgt.z) < 7 ? W.WATER_Y + 0.6 : -99);
     camera.position.lerp(tgt, cam.snap ? 1 : damp(10, dt));
     look.lerp(foc, cam.snap ? 1 : damp(16, dt));
     cam.snap = false;
@@ -941,14 +1072,12 @@ function moveCamera(dt, t, inp) {
   const fd = free
     ? camera.position.distanceTo(V(...free[1]))
     : cut
-      ? cut.stage === 'nest'
-        ? 11
-        : 27
+      ? (cut.focus ?? 27)
       : camera.position.distanceTo(mode === 'title' ? hero.g.position : foc);
   uFocus.value = lerp(uFocus.value, fd, damp(6, dt));
   uRange.value = lerp(
     uRange.value,
-    dressing ? 5 : move === 'cat' ? 90 : move === 'lady' ? 36 + Math.max(0, pl.p.y) : cut ? 30 : 16,
+    dressing ? 5 : move === 'cat' ? 90 : move === 'lady' ? 36 + Math.max(0, pl.p.y) : cut ? (cut.focus > 40 ? 400 : 30) : 16,
     damp(4, dt),
   );
   const texel = ((QS.range * 2) / QS.shadow) * 8,
@@ -991,7 +1120,7 @@ function dressCamera(dt) {
   foc.y += h;
   tgt.set(foc.x + s * D, foc.y + D * 0.16, foc.z + c * D);
   if (isCave(foc.x)) tgt.lerpVectors(foc, tgt, nest.clearView(foc, tgt));
-  tgt.y = Math.max(tgt.y, heightAt(tgt.x, tgt.z) + 0.6);
+  tgt.y = Math.max(tgt.y, (isTree(foc.x) ? (treeGround(tgt.x, tgt.z, foc.y, 1)?.y ?? ABYSS) : heightAt(tgt.x, tgt.z)) + 0.6);
   for (const q of [foc, tgt]) {
     q.x += c * dx;
     q.z -= s * dx;
@@ -1027,7 +1156,8 @@ function updateGarden(dt, t, p) {
     // คนขี่อยู่บนหัว มองทางข้างหน้าแทนการมองหาคนขี่
     const a = catB.yaw + Math.sin(t * 0.3) * 0.18;
     cat.lookAt.set(catB.x + Math.sin(a) * 60, cat.pos.y + 24, catB.z + Math.cos(a) * 60);
-  } else if (cut || catB.state === 'friend') cat.lookAt.copy(p).setY(p.y + 1);
+  } else if (cut?.stage === 'home') cat.lookAt.copy(camera.position);
+  else if (cut || catB.state === 'friend') cat.lookAt.copy(p).setY(p.y + 1);
   else if (catB.suspicion > 0.2) cat.lookAt.set(catB.known[0], heightAt(...catB.known) + 1, catB.known[1]);
   else
     cat.lookAt.set(
@@ -1075,12 +1205,16 @@ function step(real, t) {
   const p = pl.p,
     speed = Math.hypot(pl.v.x, pl.v.z),
     north = W.isNorth(p.x, p.z),
-    below = isCave(p.x);
-  if (surface.visible === below) {
-    surface.visible = !below;
+    below = isCave(p.x),
+    aloft = isTree(p.x),
+    outside = !below && !aloft;
+  if (surface.visible !== outside || cave.visible !== below) {
+    surface.visible = outside;
     cave.visible = below;
-    if (below) birdB = new Bird();
-    else night = -1; // กลับขึ้นสวน: ตั้งแสงใหม่ทั้งหมด
+    if (treeGroup) treeGroup.visible = aloft;
+    sky.visible = !below;
+    if (!outside) birdB = new Bird();
+    if (!below) night = -1; // ออกมากลางแจ้ง: ตั้งแสงใหม่ทั้งหมด
   }
 
   /* เวลาและร่างกาย */
@@ -1092,11 +1226,15 @@ function step(real, t) {
     }
   }
   const n = clamp(window.__game?.night ?? S.nightness(st.clock), 0, 1);
-  if (!below && Math.abs(n - night) > 0.002) {
+  if (cut?.sky)
+    night = -1; // ฉากนี้คุมแสงเอง
+  else if (!below && Math.abs(n - night) > 0.002) {
     setTime((night = n));
+    if (aloft) aerie.mood(n);
     sunI = sun.intensity;
   }
-  const sheltered = st.camp !== null && Math.hypot(p.x - st.camp.x, p.z - st.camp.z) < 5 && move === 'foot';
+  const sheltered =
+    (st.camp !== null && Math.hypot(p.x - st.camp.x, p.z - st.camp.z) < 5 && move === 'foot') || (aloft && aerie.sheltered());
   pl.wet = Math.max(0, pl.wet - dt * (sheltered ? 4 : 1));
   pl.grace -= dt;
   if (live) {
@@ -1146,9 +1284,14 @@ function step(real, t) {
   if (pebble && mode === 'play') {
     pebble.v.y -= 30 * dt;
     pebble.p.addScaledVector(pebble.v, dt);
-    const g = Math.max(heightAt(pebble.p.x, pebble.p.z), W.waterDepth(pebble.p.x, pebble.p.z) > 0 ? W.WATER_Y : -99);
+    const g = aloft
+      ? (treeGround(pebble.p.x, pebble.p.z, pebble.p.y + 0.6, 0.9)?.y ?? ABYSS)
+      : Math.max(heightAt(pebble.p.x, pebble.p.z), W.waterDepth(pebble.p.x, pebble.p.z) > 0 ? W.WATER_Y : -99);
     pebbleMesh.position.copy(pebble.p);
-    if (pebble.p.y <= g) {
+    if (aloft && (aerie.pebble(pebble.p) || pebble.p.y < ABYSS + 10)) {
+      pebble = null;
+      pebbleMesh.visible = false;
+    } else if (pebble.p.y <= g) {
       shake(pebble.p.x, pebble.p.z, 24);
       sfx.tap();
       pebble = null;
@@ -1179,7 +1322,8 @@ function step(real, t) {
     nest.update(dt, t, { live, me, exert, night: n });
     if (mode !== was) return; // เพิ่งโดนยามหาม
   }
-  if (mode !== 'title' && !below) {
+  if (aloft) aerie.update(dt, t, { live, me });
+  if (mode !== 'title' && outside) {
     if (live || cut) {
       const a = ants.update(sig, dt);
       if (a === 'follow') ui.toast('มดได้กลิ่นแล้ว มันกำลังเดินตามเส้น');
@@ -1227,13 +1371,16 @@ function step(real, t) {
     }
   }
   sig.endFrame();
-  if (!below) {
-    updateGarden(dt, t, p);
-    fight.draw(dt, t, camera);
-  } else {
-    world.movers = [];
-    fight.hide();
-  }
+  if (outside) updateGarden(dt, t, p);
+  else
+    world.movers = aloft
+      ? aerie
+          .foes()
+          .filter(([, b]) => !['lunge', 'leave', 'gone', 'leap'].includes(b.state))
+          .map(([, b]) => ({ x: b.x, z: b.z, r: b.r }))
+      : [];
+  if (below || cut) fight.hide();
+  else fight.draw(dt, t, camera);
 
   /* ของในโลก */
   X.updateRings(dt);
@@ -1285,7 +1432,7 @@ function step(real, t) {
     greet = mode === 'title' ? 1 : greet * Math.exp(-5 * dt);
     turn = lerp(turn, dressing ? 1 : 0, damp(7, dt));
     if (dressing) dressing.spin = lerp(dressing.spin, dressing.want, damp(8, dt));
-    const face = (mode === 'title' ? Math.PI : cut && !below ? W.POT.yaw : pl.yaw) - 3.35 * greet;
+    const face = (mode === 'title' ? Math.PI : cut && !cut.cam ? W.POT.yaw : pl.yaw) - 3.35 * greet;
     hero.g.rotation.set(0, turn > 0.002 ? angTo(face, cam.yaw + (dressing?.spin ?? 0), turn) : face, 0);
     const glide = !pl.ground && keys.Space && st.tools.includes('glider') && pl.v.y < 0;
     hero.animate(
@@ -1316,7 +1463,7 @@ function step(real, t) {
     }
   }
   if (mode === 'play') {
-    if (north && !st.flags.north && Math.abs(W.channelDist(p.x, p.z)) > 7) {
+    if (outside && north && !st.flags.north && Math.abs(W.channelDist(p.x, p.z)) > 7) {
       st.flags.north = true;
       ui.toast('ฝั่งเหนือ ถิ่นของส้ม ย่องแล้วซ่อนในหญ้าสูง');
       save();
@@ -1348,7 +1495,7 @@ function step(real, t) {
       elder: ELDER_AT,
       taken: (id) => respawn.has(id),
       under: below,
-      ...(below ? nest.where() : {}),
+      ...(below ? nest.where() : aloft ? aerie.where() : {}),
     });
     if (mark && mark.name !== markName && live) {
       markName = mark.name;
@@ -1365,21 +1512,23 @@ function step(real, t) {
     ui.setPrompt(live ? (interactable()?.text ?? '') : '');
     const near = below
       ? nest.threat()
-      : catB.state === 'stalk' || catB.state === 'pounce'
-        ? 'ส้มกำลังย่องเข้ามา หลบเข้าหญ้าสูงหรือปากรวดล่อ'
-        : birdB.state === 'circle' || birdB.state === 'dive'
-          ? 'เงานกวนอยู่เหนือหัว รีบหลบใต้เห็ดหรือหญ้าสูงแล้วนิ่งไว้'
-          : catB.suspicion > 0.3 && ['look', 'sit', 'walk'].includes(catB.state) && north
-            ? 'ส้มได้ยินอะไรบางอย่าง หยุดนิ่งไว้'
-            : fight.tip() || spiderB.state === 'hunt'
-              ? fight.tip() || 'แมงมุมกำลังตามเสียงเท้า'
-              : st.body.warm < 25
-                ? 'หนาวมาก เข้าที่พักหรือเปิดโคม'
-                : cover && north && !st.flags.done
-                  ? 'ซ่อนตัวอยู่'
-                  : pl.sneak
-                    ? 'กำลังย่อง'
-                    : '';
+      : aloft
+        ? fight.tip() || aerie.threat(t)
+        : catB.state === 'stalk' || catB.state === 'pounce'
+          ? 'ส้มกำลังย่องเข้ามา หลบเข้าหญ้าสูงหรือปากรวดล่อ'
+          : birdB.state === 'circle' || birdB.state === 'dive'
+            ? 'เงานกวนอยู่เหนือหัว รีบหลบใต้เห็ดหรือหญ้าสูงแล้วนิ่งไว้'
+            : catB.suspicion > 0.3 && ['look', 'sit', 'walk'].includes(catB.state) && north
+              ? 'ส้มได้ยินอะไรบางอย่าง หยุดนิ่งไว้'
+              : fight.tip() || spiderB.state === 'hunt'
+                ? fight.tip() || 'แมงมุมกำลังตามเสียงเท้า'
+                : st.body.warm < 25
+                  ? 'หนาวมาก เข้าที่พักหรือเปิดโคม'
+                  : cover && north && !st.flags.done
+                    ? 'ซ่อนตัวอยู่'
+                    : pl.sneak
+                      ? 'กำลังย่อง'
+                      : '';
     ui.setThreat(near);
     if ((mapT -= dt) <= 0) {
       mapT = 0.045;
@@ -1390,8 +1539,9 @@ function step(real, t) {
       bag: st.bag,
       tools: st.tools,
       nectar: st.nectar,
-      cloak: st.cloak,
-      place: below ? nest.room() : null,
+      cloak: below ? st.cloak : 0,
+      place: below ? nest.room() : aloft ? aerie.room() : null,
+      open: !below,
       clock: st.clock,
       days: st.days,
       night,
@@ -1400,7 +1550,7 @@ function step(real, t) {
       fighting: !below && fight.rival() !== null,
     });
     cardWait -= dt;
-    const deep = below && nest.seen();
+    const deep = below ? nest.seen() : aloft && aerie.seen();
     if (deep) discover(deep);
     const nearTo = (o, r) => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z) < r;
     for (const [id, o, r] of [
@@ -1428,13 +1578,13 @@ function step(real, t) {
   }
   pl.hurt = Math.max(0, pl.hurt - dt * 1.6);
   uHurt.value = Math.max(pl.hurt * 0.8, mode === 'play' && st.body.hp < 30 ? 0.35 + Math.sin(t * 4) * 0.1 : 0);
-  ambience(below ? 0 : night, move === 'lady' ? lady.pos.y : 0, below);
+  ambience(below ? 0 : night, move === 'lady' ? lady.pos.y : aloft ? 8 : 0, below, aloft ? aerie.breeze(t) : 0);
 
   X.updateShade(birdB, p, dt);
   X.updateGuide(dt, p, mode === 'play' && move !== 'cat' ? (mark?.via ?? mark?.at) : null, !!dressing);
   // เงานกพาดผ่านตัวเรา
   const over = birdB.y > 6 ? 1 - W.sstep(Math.hypot(birdB.x - p.x, birdB.z - p.z), 7, 15) : 0;
-  if (!below) sun.intensity = sunI * (1 - 0.72 * over);
+  if (!below && !cut?.sky) sun.intensity = sunI * (1 - 0.72 * over);
 
   /* กล้องและแสง */
   moveCamera(dt, t, inp);
@@ -1472,7 +1622,7 @@ function step(real, t) {
                   ? 10
                   : 5 * night) *
     (1 + Math.sin(t * 7) * 0.04);
-  if (below) return;
+  if (!outside) return;
   // ของแต่งตัวลอยหมุนช้าๆ ให้เห็นพ้นยอดหญ้าเตี้ย
   for (const k of keeps)
     if (k.spin && k.o.visible) {
@@ -1486,11 +1636,12 @@ function step(real, t) {
 let mapT = 0;
 function mapState() {
   const f = st.flags,
-    below = isCave(pl.p.x),
+    realm = isCave(pl.p.x) ? 'nest' : isTree(pl.p.x) ? 'tree' : 'garden',
     p = move === 'cat' ? cat.pos : pl.p,
     I = [],
     put = (ok, at, kind, name) => ok && I.push({ at, kind, name });
-  if (below) nest.icons(put);
+  if (realm === 'nest') nest.icons(put);
+  else if (realm === 'tree') aerie.icons(put);
   else {
     put(true, ELDER_AT, 'elder', 'ปู่หอย');
     put(st.camp, st.camp && [st.camp.x, st.camp.z], 'camp', 'ที่พัก');
@@ -1499,6 +1650,7 @@ function mapState() {
     put(f.mouse, W.HOLES.north, 'hole', 'โพรงหนู');
     put(f.feather, W.NEST, 'nest', 'รังนก');
     put(f.done, W.ANTHILL, 'anthill', 'ปากรังมด');
+    put(f.repaired, ROOTS, 'tree', 'ต้นมะม่วง');
     put(f.done && move !== 'cat', [catB.x, catB.z], 'cat', 'ส้ม');
   }
   return {
@@ -1506,8 +1658,8 @@ function mapState() {
     z: p.z,
     cam: cam.yaw,
     yaw: move === 'cat' ? cat.yaw : pl.yaw,
-    below,
-    span: move === 'foot' || move === 'spring' ? 34 : 58,
+    realm,
+    span: realm === 'tree' ? 48 : move === 'foot' || move === 'spring' ? 34 : 58,
     clock: st.clock,
     goal: mark?.at ?? null,
     goalName: mark?.name ?? '',
@@ -1535,11 +1687,11 @@ night = 0;
 step(0.016, 0);
 makeGhosts(sceneDepth);
 report('world', 1);
-{
-  // เตรียม shader ของทุกอย่างล่วงหน้า รวมของที่ยังไม่โผล่ จะได้ไม่กระตุกกลางเกม
+/** เตรียม shader ของทุกอย่างล่วงหน้า รวมของที่ยังไม่โผล่ จะได้ไม่กระตุกกลางเกม */
+async function compile(root, tell = () => {}) {
   const hidden = [],
     offscreen = []; // ของนอกจอก็ต้องเตรียม ไม่งั้นกระตุกตอนหันกล้องไปเจอ
-  scene.traverse((o) => {
+  root.traverse((o) => {
     if (o.frustumCulled) {
       offscreen.push(o);
       o.frustumCulled = false;
@@ -1549,24 +1701,25 @@ report('world', 1);
       o.visible = true;
     }
   });
-  const compile = renderer.compileAsync;
+  const plain = renderer.compileAsync;
   let base = 0,
     share = 0.72;
   renderer.compileAsync = (s, c) =>
-    compile.call(renderer, s, c, null, (...a) => {
+    plain.call(renderer, s, c, null, (...a) => {
       const v = typeof a[0] === 'object' ? a[0].loaded / a[0].total : a.length > 1 ? a[0] / a[1] : a[0];
-      if (Number.isFinite(v)) report('shaders', base + v * share);
+      if (Number.isFinite(v)) tell(base + v * share);
     });
   await scenePass.compileAsync(renderer);
-  report('shaders', (base = share));
+  tell((base = share));
   share = 1 - base;
   await ghostPass.compileAsync(renderer);
-  renderer.compileAsync = compile;
-  report('shaders', 1);
+  renderer.compileAsync = plain;
+  tell(1);
   post.render();
   hidden.forEach((o) => (o.visible = false));
   offscreen.forEach((o) => (o.frustumCulled = true));
 }
+await compile(scene, (v) => report('shaders', v));
 prepareMaps();
 stats.compiled = performance.now();
 let last = performance.now(),
@@ -1576,6 +1729,7 @@ const times = [];
 function frame(now) {
   const raw = now - last;
   last = now;
+  if (busy) return;
   step(Math.min(raw / 1000, 0.05), tAbs + Math.min(raw / 1000, 0.05));
   post.render();
   stats.first ??= performance.now();
@@ -1616,12 +1770,24 @@ hero
     }
   })
   .catch((e) => console.warn('โหลดชุดเพิ่มเติมไม่สำเร็จ ใช้ชุดเดิมไปก่อน', e));
-function begin(s) {
+async function begin(s) {
   startAudio(settings.volume);
+  $('title').classList.add('off');
+  if (isTree(s.pos[0])) {
+    // เซฟไว้บนต้นไม้: โหลดฉากให้เสร็จก่อนเปิดจอ
+    st = s;
+    ui.fade(true, 'กำลังปีนขึ้นต้นมะม่วง…');
+    try {
+      await aerie.ready();
+    } catch (e) {
+      console.error(e);
+      s.pos = [...ROOTS];
+    }
+    setTimeout(() => ui.fade(false), 400);
+  }
   load(s);
   mode = 'play';
   document.body.classList.add('play');
-  $('title').classList.add('off');
   document.activeElement?.blur();
 }
 report('ready', 1);
@@ -1699,8 +1865,15 @@ if (import.meta.env.DEV || Q.has('debug'))
       return mark;
     },
     nest,
+    aerie,
     fight,
     settings,
+    set mode(v) {
+      mode = v;
+    },
+    get cut() {
+      return cut;
+    },
     get spider() {
       return spiderB;
     },

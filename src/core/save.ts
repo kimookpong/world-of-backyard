@@ -21,6 +21,9 @@ export interface Save {
   found: string[];
   flags: Flags;
   shards: number[];
+  /** มะม่วงที่ปลดแล้ว และรอยสลักของปู่ที่อ่านแล้ว */
+  mangoes: number[];
+  notes: number[];
   outfit: Outfit;
 }
 export const freshSave = (): Save => ({
@@ -38,6 +41,8 @@ export const freshSave = (): Save => ({
   found: [],
   flags: freshFlags(),
   shards: [],
+  mangoes: [],
+  notes: [],
   outfit: freshOutfit(),
 });
 /** เซฟที่เสียหรือคนละรุ่นจะถูกมองว่าไม่มี */

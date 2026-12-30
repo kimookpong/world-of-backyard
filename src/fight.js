@@ -6,13 +6,59 @@ import { Fighter, GUARD, HEAVY, HOLD, QUICK, ROLL, inReach } from './game/combat
 import { ROLLER, Roller, SPIDER } from './creatures/brains';
 import { takeLoot } from './game/survival';
 import { angTo } from './creatures/ambient.js';
+import { isTree } from './world/tree';
 import { hero } from './gfx/hero.js';
 import { burst, placeRoller, roller, updateFx } from './gfx/foes.js';
 import * as X from './gfx/things.js';
 import * as ui from './ui/hud';
 
-const NAME = { spider: 'แมงมุมหมาป่า', roller: 'กระสุนพระอินทร์' };
-const HIT_COLOR = { spider: '#d9b98a', roller: '#f1c27a' };
+/** สิ่งที่ต่างกันของศัตรูแต่ละชนิด star, bar = ความสูงของดาวมึนและเกจเหนือพื้น */
+const KIND = {
+  spider: {
+    name: 'แมงมุมหมาป่า',
+    color: '#d9b98a',
+    star: 3.9,
+    bar: 4.9,
+    glance: 'ปัดหอก รอมันพลาดก่อน',
+    beaten: 'แมงมุมใจเสีย ถอยกลับรังไปทั้งคืน ทิ้งใยไว้ด้วย',
+    loot: 'เก็บใยแมงมุม',
+    wind: 'มันง้างขาแล้ว แตะ Shift กลิ้งหลบข้าง',
+    idle: 'แมงมุมจ้องหาจังหวะ',
+  },
+  roller: {
+    name: 'กระสุนพระอินทร์',
+    color: '#f1c27a',
+    star: 3,
+    bar: 4.2,
+    glance: 'ม้วนอยู่ เกราะแข็งมาก',
+    beaten: 'กระสุนพระอินทร์ยอมแพ้ กลิ้งหนีไปแล้ว ทิ้งของที่เก็บไว้ให้',
+    loot: 'เก็บของที่มันทิ้งไว้',
+    wind: 'มันกำลังจะกลิ้งมา แตะ Shift หลบข้าง',
+    idle: 'กระสุนพระอินทร์ชวนประลอง',
+  },
+  pede: {
+    name: 'ตะขาบโพรงไม้',
+    color: '#f0a23c',
+    star: 3.6,
+    bar: 5.2,
+    glance: 'เกราะหัวแข็ง รอมันงับพลาดก่อน',
+    beaten: 'ตะขาบยอมแพ้ มุดหายเข้าไปในซอกเปลือกไม้ โพรงนี้ปลอดภัยแล้ว',
+    loot: 'เก็บเขี้ยวที่มันทำหล่น',
+    wind: 'มันชูหัวขึ้นแล้ว แตะ Shift กลิ้งหลบข้าง',
+    idle: 'ตะขาบวิ่งวนล้อม มองที่หัวไว้',
+  },
+  mantis: {
+    name: 'ตั๊กแตนตำข้าว',
+    color: '#cfe87a',
+    star: 8.6,
+    bar: 9.4,
+    glance: 'แขนตำข้าวปัดไว้ รอมันฟันพลาดก่อน',
+    beaten: 'ตั๊กแตนตำข้าวเก็บแขน แล้วก้มหัวให้เรา',
+    loot: '',
+    wind: 'แขนยกแล้ว กาง Z รับให้ทันสองจังหวะ หรือกลิ้งหลบข้าง',
+    idle: 'มันโยกตัวหาจังหวะ',
+  },
+};
 
 export function createFight(g) {
   const f = new Fighter(),
@@ -33,14 +79,18 @@ export function createFight(g) {
     noteT = 0,
     loot = null;
   const web = X.lootBall();
-  g.surface.add(web);
+  g.scene.add(web);
 
-  const foes = () => [
-    ['spider', g.spider()],
-    ['roller', rollB],
-  ];
-  const active = ([k, b]) =>
-    k === 'spider' ? b.state !== 'den' && b.state !== 'flee' : b.state !== 'gone' && b.state !== 'leave';
+  const foes = () =>
+    isTree(g.pl.p.x)
+      ? g.tree().foes()
+      : [
+          ['spider', g.spider()],
+          ['roller', rollB],
+        ];
+  const model = (id) => (id === 'spider' ? X.spider : id === 'roller' ? roller : g.tree().models()[id]);
+  const active = ([, b]) => !['den', 'flee', 'gone', 'leave', 'bow', 'friend'].includes(b.state);
+  const floor = (b) => heightAt(b.x, b.z) + (b.y ?? 0);
   /** ศัตรูที่กำลังสู้อยู่และใกล้ที่สุด */
   const rival = (r = 16) => {
     const p = g.pl.p;
@@ -63,29 +113,33 @@ export function createFight(g) {
   const beaten = (id, b) => {
     sfx.won();
     showT = 1.2;
-    loot = { id, x: b.x, z: b.z, t: 0 };
-    web.position.set(b.x, heightAt(b.x, b.z), b.z);
-    web.visible = true;
-    burst(b.x, heightAt(b.x, b.z) + 1.6, b.z, '#ffe9b0', 18, 8);
-    ui.toast(id === 'spider' ? 'แมงมุมใจเสีย ถอยกลับรังไปทั้งคืน ทิ้งใยไว้ด้วย' : 'กระสุนพระอินทร์ยอมแพ้ กลิ้งหนีไปแล้ว ทิ้งของที่เก็บไว้ให้');
+    if (KIND[id].loot) {
+      loot = { id, x: b.x, z: b.z, t: 0 };
+      web.position.set(b.x, heightAt(b.x, b.z), b.z);
+      web.visible = true;
+    }
+    burst(b.x, floor(b) + 1.6, b.z, '#ffe9b0', 18, 8);
+    ui.toast(KIND[id].beaten);
+    if (isTree(b.x)) g.tree().beaten(id);
   };
   function land(id, b, power, heavy) {
     const p = g.pl.p,
       a = Math.atan2(b.x - p.x, b.z - p.z),
       r = b.struck(power, heavy, p.x, p.z);
     watch([id, b]);
-    tip.set(b.x - Math.sin(a) * b.r * 0.8, heightAt(b.x, b.z) + 1.3, b.z - Math.cos(a) * b.r * 0.8);
+    tip.set(b.x - Math.sin(a) * b.r * 0.8, floor(b) + (id === 'mantis' ? 3 : 1.3), b.z - Math.cos(a) * b.r * 0.8);
     if (r === 'glance') {
       sfx.deflect();
       burst(tip.x, tip.y, tip.z, '#fff3d0', 5, 4);
-      say(id === 'spider' ? 'ปัดหอก รอมันพลาดก่อน' : 'ม้วนอยู่ เกราะแข็งมาก');
+      say(KIND[id].glance);
       freeze = 0.03;
     } else {
       sfx.hit(heavy ? 1 : 0.45);
-      burst(tip.x, tip.y, tip.z, HIT_COLOR[id], heavy ? 16 : 9, heavy ? 8 : 5.5);
+      burst(tip.x, tip.y, tip.z, KIND[id].color, heavy ? 16 : 9, heavy ? 8 : 5.5);
       freeze = heavy ? 0.09 : 0.045;
       jolt = heavy ? 0.7 : 0.25;
-      (id === 'spider' ? X.spider : roller).flinch = 1;
+      const m = model(id);
+      if (m) m.flinch = 1;
     }
     if (r === 'beaten') beaten(id, b);
   }
@@ -93,7 +147,7 @@ export function createFight(g) {
   function incoming(id, b, dmg, knock) {
     const pl = g.pl,
       p = pl.p;
-    if (pl.grace > 0 || p.y - heightAt(p.x, p.z) > 1.7) return b.bounce(p.x, p.z, false);
+    if (pl.grace > 0 || p.y - heightAt(p.x, p.z) > (id === 'mantis' ? 3.2 : 1.7)) return b.bounce(p.x, p.z, false);
     const from = Math.atan2(b.x - p.x, b.z - p.z),
       r = f.receive(from, pl.yaw, g.st().body);
     watch([id, b]);
@@ -127,6 +181,7 @@ export function createFight(g) {
 
   return {
     f,
+    incoming,
     get roller() {
       return rollB;
     },
@@ -220,9 +275,26 @@ export function createFight(g) {
         }
         if (c === 'strike') {
           const m = f.act === 'heavy' ? HEAVY : QUICK;
+          let hit = false;
           for (const e of foes())
-            if (active(e) && Math.abs(heightAt(e[1].x, e[1].z) - p.y) < 3 && inReach(p.x, p.z, pl.yaw, e[1], m.reach))
-              land(e[0], e[1], m.power, m === HEAVY);
+            if (active(e) && Math.abs(floor(e[1]) - p.y) < 3.4 && inReach(p.x, p.z, pl.yaw, e[1], m.reach))
+              ((hit = true), land(e[0], e[1], m.power, m === HEAVY));
+          if (!hit && isTree(p.x)) {
+            // ไม่โดนหัวใคร: ขั้วมะม่วง หรือลำตัวตะขาบ
+            const x = p.x + Math.sin(pl.yaw) * 1.9,
+              z = p.z + Math.cos(pl.yaw) * 1.9,
+              c = g.tree().pede;
+            if (g.tree().strike(x, z, m.power)) {
+              freeze = 0.04;
+              jolt = 0.35;
+            } else if (active(['pede', c]) && c.onBody(x, z, 1.9)) {
+              sfx.deflect();
+              burst(x, p.y + 1, z, '#fff3d0', 5, 4);
+              watch(['pede', c]);
+              say('เกราะลำตัวแข็ง ต้องตีที่หัว');
+              if (!c.engaged) c.struck(0, false, p.x, p.z);
+            }
+          }
           if (m === HEAVY) g.sig.shake(p.x, p.z, 10);
         }
       }
@@ -273,7 +345,7 @@ export function createFight(g) {
     },
     pick(add) {
       if (loot)
-        add(loot.x, g.pl.p.y, loot.z, 3.2, loot.id === 'spider' ? 'เก็บใยแมงมุม' : 'เก็บของที่มันทิ้งไว้', () => {
+        add(loot.x, g.pl.p.y, loot.z, 3.2, KIND[loot.id].loot, () => {
           const got = takeLoot(g.st().bag, loot.id);
           if (!got.length) return void (sfx.nope(), ui.toast('เป้เต็มแล้ว'));
           sfx.pick();
@@ -293,16 +365,18 @@ export function createFight(g) {
       if (!e) return '';
       const [id, b] = e,
         st = g.st();
-      if (b.windup > 0) return id === 'spider' ? 'มันง้างขาแล้ว แตะ Shift กลิ้งหลบข้าง' : 'มันกำลังจะกลิ้งมา แตะ Shift หลบข้าง';
+      if (b.windup > 0) return KIND[id].wind;
       if (b.state === 'dizzy' || b.state === 'recover' || b.state === 'stagger')
         return st.tools.includes('spear') ? 'มันเผลอแล้ว จิ้มเลย' : 'มันเผลอแล้ว รีบหนี';
-      return id === 'spider' ? 'แมงมุมจ้องหาจังหวะ' : 'กระสุนพระอินทร์ชวนประลอง';
+      return KIND[id].idle;
     },
     /** ภาพและเกจ เรียกทุกเฟรมบนสวน */
     draw(dt, t, camera) {
-      placeRoller(rollB, dt, t);
+      const aloft = isTree(g.pl.p.x);
+      if (!aloft) placeRoller(rollB, dt, t);
       const st = [...foes()].find(([, b]) => b.state === 'recover' || b.state === 'stagger' || b.state === 'dizzy');
-      updateFx(dt, t, st ? [st[1].x, heightAt(st[1].x, st[1].z) + (st[0] === 'spider' ? 3.9 : 3), st[1].z] : null);
+      updateFx(dt, t, st ? [st[1].x, floor(st[1]) + KIND[st[0]].star, st[1].z] : null);
+      web.visible = !!loot && isTree(loot.x) === aloft;
       if (loot) {
         loot.t += dt;
         web.rotation.y += dt * 0.6;
@@ -316,11 +390,11 @@ export function createFight(g) {
       showT -= dt;
       if (showT <= 0) shown = null;
       const b = shown?.[1];
-      if (b) tip.set(b.x, heightAt(b.x, b.z) + (shown[0] === 'spider' ? 4.9 : 4.2), b.z).project(camera);
+      if (b) tip.set(b.x, floor(b) + KIND[shown[0]].bar, b.z).project(camera);
       ui.setFoe(
         b && tip.z < 1
           ? {
-              name: NAME[shown[0]],
+              name: KIND[shown[0]].name,
               morale: Math.max(0, b.morale / b.max),
               windup: b.windup,
               open: b.engaged && b.open,
@@ -331,7 +405,10 @@ export function createFight(g) {
         noteT > 0 ? note : '',
       );
     },
-    hide: () => ui.setFoe(null, ''),
+    hide() {
+      web.visible = false;
+      ui.setFoe(null, '');
+    },
     /** ข้อมูลท่าทางให้โมเดล */
     look() {
       return {

@@ -1,5 +1,5 @@
 import { LIMIT, RECIPES, canCraft, type Bag, type Body, type Craft } from '../game/survival';
-import { MARBLE_TOTAL, type Goal } from '../game/story';
+import { CARVINGS, MARBLE_TOTAL, type Goal } from '../game/story';
 import { keyList, needsReload, reload, settingsHtml, wireSettings } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -36,16 +36,27 @@ export const SPECIES: Record<string, [string, string, string]> = {
   queen: ['ราชินีมด', 'Oecophylla smaragdina', 'แม่ของมดทั้งรัง จำกลิ่นของทุกคนที่เคยผ่านมาได้'],
   antlion: ['แมลงช้าง', 'Myrmeleontidae', 'ตัวอ่อนขุดหลุมทรายดักเหยื่อ ฟังแรงสั่นที่ขอบหลุม'],
   bird: ['นกกางเขนบ้าน', 'Copsychus saularis', 'ล่าเหยื่อกลางแจ้งตอนกลางวัน เห็นเงาวนให้รีบหลบ'],
+  pede: ['ตะขาบ', 'Scolopendra', 'ตาแทบบอดแต่ฟังแรงสั่นเก่ง ลำตัวหุ้มเกราะ จุดอ่อนอยู่ที่หัว'],
+  mantis: ['ตั๊กแตนตำข้าว', 'Hierodula patellifera', 'ผู้เฝ้ายอดมะม่วง มองเห็นแต่สิ่งที่ขยับ ฟันเป็นชุดสองจังหวะ'],
+  cicada: ['จักจั่น', 'Cicadidae', 'อยู่ใต้ดินหลายปีเพื่อขึ้นมาร้องเพลงบนกิ่งไม้ไม่กี่สัปดาห์'],
 };
 
 /** รูปถ่ายของสัตว์แต่ละชนิด เรียงตาม ORDER ใน tools/ui/paper.py */
 const SHOTS = Object.keys(SPECIES);
 const photo = (id: string) => {
   const i = SHOTS.indexOf(id);
-  return `<span class="photo" aria-hidden="true"><i style="background-position:${((i % 6) / 5) * 100}% ${(Math.floor(i / 6) / 2) * 100}%"></i></span>`;
+  return `<span class="photo" aria-hidden="true"><i style="background-position:${((i % 6) / 5) * 100}% ${(Math.floor(i / 6) / 3) * 100}%"></i></span>`;
 };
 /** คนพูดคือสัตว์ชนิดไหน */
-const FACES: Record<string, string> = { ปู่หอย: 'snail', มดน้อย: 'ant', ราชินีมด: 'queen', ส้ม: 'cat' };
+const FACES: Record<string, string> = {
+  ปู่หอย: 'snail',
+  มดน้อย: 'ant',
+  ราชินีมด: 'queen',
+  ส้ม: 'cat',
+  มดช่างเย็บ: 'ant',
+  จักจั่น: 'cicada',
+  ตั๊กแตนตำข้าว: 'mantis',
+};
 
 export function setGoal(g: Goal | null, done: boolean) {
   const html = g ? `${g.text}<small>${g.hint}</small>` : done ? 'เดินเล่นในสวนกับส้ม<small>กด E ใกล้ส้มเพื่อขึ้นขี่</small>' : '';
@@ -79,8 +90,10 @@ export interface HudState {
   tools: Craft[];
   nectar: number;
   cloak: number;
-  /** ชื่อห้องเมื่ออยู่ในรังมด */
+  /** ชื่อห้องในรังมด หรือชื่อกิ่งบนต้นมะม่วง */
   place: string | null;
+  /** อยู่กลางแจ้ง ต้องบอกเวลาด้วย */
+  open: boolean;
   clock: number;
   days: number;
   night: number;
@@ -106,8 +119,8 @@ export function drawHud(s: HudState) {
   if (s.fly !== null) L.unshift(`แรงบิน ${Math.max(0, Math.round(s.fly * 100))}%`);
   const h = L.map((x) => `<span>${x}</span>`).join('');
   if (h !== slots) $('slots').innerHTML = slots = h;
-  $('day').textContent =
-    `วันที่ ${s.days}\n${s.place ? s.place : s.clock < 0.5 ? 'กลางวัน' : s.night < 0.5 && s.clock < 0.9 ? 'ใกล้ค่ำ' : s.clock > 0.92 ? 'ใกล้เช้า' : 'กลางคืน'}`;
+  const hour = s.clock < 0.5 ? 'กลางวัน' : s.night < 0.5 && s.clock < 0.9 ? 'ใกล้ค่ำ' : s.clock > 0.92 ? 'ใกล้เช้า' : 'กลางคืน';
+  $('day').textContent = `วันที่ ${s.days}${s.place && s.open ? ` ${hour}` : ''}\n${s.place ?? hour}`;
 }
 export const setPrompt = (t: string) => {
   if ($('prompt').textContent !== t) $('prompt').innerHTML = t && t.startsWith('!') ? t.slice(1) : t && `<kbd>E</kbd> ${t}`;
@@ -252,13 +265,26 @@ export function openPause(o: {
   };
   d.showModal();
 }
-export function openEnd(o: { chapter?: number; days: number; marbles: number; found: number }, close: () => void) {
-  const d = $<HTMLDialogElement>('end');
-  const two = o.chapter === 2;
-  d.innerHTML = `<h2>${two ? 'จบบทที่ 2: รังใต้ราก' : 'จบบทที่ 1: กระดิ่งของส้ม'}</h2><p>เอาตัวรอดมา ${o.days} วัน เจอเพื่อนบ้านตัวจิ๋ว ${o.found} ชนิด เก็บลูกแก้วคืนได้ ${o.marbles}/${MARBLE_TOTAL} ลูก</p><p>${two ? 'บทต่อไป: ปีนยอดมะม่วงไปรับแสงแรกของเช้า ที่ที่ปู่เคยใช้กลับบ้าน' : 'บทที่ 2 เริ่มแล้ว: ขี่ส้มข้ามไปที่เนินปากรังมดฝั่งใต้ เพื่อหาราชินีที่ซ่อมลูกแก้วได้'}</p><div class="foot"><button>เล่นในสวนต่อ</button></div>`;
+const CHAPTERS = {
+  1: ['จบบทที่ 1: กระดิ่งของส้ม', 'บทที่ 2 เริ่มแล้ว: ขี่ส้มข้ามไปที่เนินปากรังมดฝั่งใต้ เพื่อหาราชินีที่ซ่อมลูกแก้วได้'],
+  2: ['จบบทที่ 2: รังใต้ราก', 'บทที่ 3 เริ่มแล้ว: ไปที่ต้นมะม่วงฝั่งเหนือ ปีนขึ้นไปรับแสงแรกของเช้า ที่ที่ปู่เคยใช้กลับบ้าน'],
+  3: ['กลับถึงบ้านแล้ว', 'ขอบคุณที่พาเด็กคนนี้กลับบ้าน ชูลูกแก้วขึ้นอีกครั้ง ก็กลับมาตัวจิ๋วเที่ยวสวนต่อได้เสมอ'],
+} as const;
+export function openEnd(
+  o: { chapter?: 1 | 2 | 3; days: number; marbles: number; found: number; notes?: number },
+  close: () => void,
+) {
+  const d = $<HTMLDialogElement>('end'),
+    [title, next] = CHAPTERS[o.chapter ?? 1],
+    notes = o.notes === undefined ? '' : ` อ่านรอยสลักของปู่ ${o.notes}/${CARVINGS.length} แผ่น`;
+  d.innerHTML = `<h2>${title}</h2><p>เอาตัวรอดมา ${o.days} วัน เจอเพื่อนบ้านตัวจิ๋ว ${o.found}/${SHOTS.length} ชนิด เก็บลูกแก้วคืนได้ ${o.marbles}/${MARBLE_TOTAL} ลูก${notes}</p><p>${next}</p><div class="foot"><button>เล่นในสวนต่อ</button></div>`;
   d.onclose = close;
   d.querySelector('button')!.onclick = () => d.close();
   d.showModal();
 }
 export const anyDialog = () => document.querySelector('dialog[open]') !== null;
-export const fade = (on: boolean) => $('fade').classList.toggle('on', on);
+/** note = ข้อความกลางจอมืด ใช้ตอนต้องรอโหลดฉาก */
+export const fade = (on: boolean, note = '') => {
+  $('fade').classList.toggle('on', on);
+  $('fade').textContent = note;
+};

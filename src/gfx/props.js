@@ -49,6 +49,8 @@ import {
   MUSHROOMS,
   ROCKS,
 } from '../world/terrain';
+import { MANGO, MANGO_R, ROOTS } from '../world/tree';
+import { barkMat, sheet } from './bark.js';
 import {
   scene,
   U,
@@ -668,4 +670,26 @@ export function updateMimosa(px, pz, py, dt) {
     B.push(compose(x, y, z, R(-1.4, 1.4), R(6.28), R(-1, 1), R(13, 30)).clone());
   }
   inst(lg, lm, B, false, false);
+}
+
+{
+  // โคนต้นมะม่วงริมสวนฝั่งเหนือ: รากพูพอนแผ่ออก ลำต้นหายขึ้นไปในพุ่มใบ
+  const [x, z] = MANGO,
+    N = 96,
+    face = Math.atan2(ROOTS[0] - x, ROOTS[1] - z),
+    ROWS = 44;
+  const trunk = sheet(ROWS, N, (i, j) => {
+    const h = (i / ROWS) ** 1.7 * 190 - 5,
+      a = ((j % N) / N) * Math.PI * 2,
+      flare = Math.exp(-Math.max(0, h) / 11),
+      // พูราก: สันแหลมหกสัน เว้นหน้าที่ปีนขึ้นไว้เป็นร่องระหว่างราก
+      fin = Math.pow(Math.max(0, Math.cos((a - face) * 3 + Math.PI)), 1.6),
+      r =
+        (MANGO_R - 4.4) * (1 - 0.0011 * Math.max(0, h)) +
+        flare * (2.6 + fin * 7) +
+        (vn(Math.sin(a) * 4 + 9, Math.cos(a) * 4 + h * 0.05 + 9) - 0.5) * 2.6;
+    return [x + Math.sin(a) * r + h * 0.05, HEIGHT(x, z) + h, z + Math.cos(a) * r, (j / N) * 118, h];
+  });
+  trunk.deleteAttribute('lift');
+  scene.add(shadowed(new THREE.Mesh(trunk, barkMat(1.8))));
 }

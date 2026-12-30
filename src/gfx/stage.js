@@ -266,8 +266,8 @@ export function aimGhost() {
   ghostCam.updateProjectionMatrix();
 }
 /** สร้างเงาแฝดให้ทุกชิ้นที่โปร่งแสงได้ depth = ความลึกของภาพหลัก ใช้ตัดส่วนที่อยู่หลังของทึบ */
-export function makeGhosts(depth) {
-  const twins = new Map();
+const twins = new Map();
+export function makeGhosts(depth, root = scene) {
   const twin = (m) => {
     if (twins.has(m)) return twins.get(m);
     const g = m.clone(),
@@ -298,7 +298,7 @@ export function makeGhosts(depth) {
     return g;
   };
   const list = [];
-  scene.traverse((o) => {
+  root.traverse((o) => {
     if (o.isLight) o.layers.enable(GHOST);
     if (o.isMesh && fading.has(o.material) && !o.userData.twin) list.push(o);
   });
@@ -426,8 +426,8 @@ export const chitin = (o = {}) => {
   return m;
 };
 
-export function leafGeo(len, wid, seg, shape, curl, fold) {
-  const g = new THREE.PlaneGeometry(1, 1, 6, seg),
+export function leafGeo(len, wid, seg, shape, curl, fold, across = 6) {
+  const g = new THREE.PlaneGeometry(1, 1, across, seg),
     p = g.attributes.position,
     u = g.attributes.uv;
   for (let i = 0; i < p.count; i++) {

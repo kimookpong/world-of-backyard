@@ -1,5 +1,6 @@
 """วาดวัสดุของกล่องข้อความ: กระดาษสาฝังใยและกลีบดอก ป้ายไม้ และใบไม้แทนเทป
-python3 tools/ui/paper.py [โฟลเดอร์รูปถ่ายสัตว์]   ต้องมี numpy และ Pillow"""
+python3 tools/ui/paper.py [โฟลเดอร์รูปถ่ายสัตว์]   ต้องมี numpy และ Pillow
+ไม่ใส่โฟลเดอร์ = วาดกระดาษ ป้าย และใบไม้   ใส่โฟลเดอร์ = ต่อแผ่นรูปถ่ายอย่างเดียว"""
 import os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -81,19 +82,24 @@ def leaf(W=300, H=130):
     st = ss(2.6 - np.abs(y - (H / 2 + 0.5 + (34 - x) * 0.12)), -0.5, 0.8) * (x > 5) * (x < 40); c = np.where((st > a)[..., None], hexc('#8c8a3c') * (1.15 - 0.12 * (y - H / 2 + 2.6))[..., None], c); a = np.maximum(a, st)
     Image.fromarray(np.uint8(np.clip(np.dstack([c, a * 255]), 0, 255))).resize((W, H), Image.LANCZOS).save(os.path.join(OUT, 'leaf.webp'), quality=88)
 
-ORDER = 'lady ant rhino jewel snail butterfly bee dragonfly firefly spider roller cat mouse honeypot queen antlion bird'.split()
+ORDER = 'lady ant rhino jewel snail butterfly bee dragonfly firefly spider roller cat mouse honeypot queen antlion bird pede mantis cicada'.split()
 def shot(p, c):
     im = Image.open(p).convert('RGB'); return im.crop([int(v * im.width) for v in c])
 CROP = {'firefly': (0, 0.42, 0.56, 0.98), 'antlion': (0.2, 0.2, 0.82, 0.82), 'ant': (0.02, 0.56, 0.46, 1), 'snail': (0.26, 0.14, 0.82, 0.7), 'queen': (0.2, 0.3, 0.85, 0.95), 'honeypot': (0, 0, 1, 1)}  # ครอปให้ตัวเอกเด่น
 def photos(src, S=176):
-    o = Image.new('RGB', (S * 6, S * 3), '#cbb98e')
-    for i, n in enumerate(ORDER): o.paste(shot(os.path.join(src, n + '.png'), CROP.get(n, (0, 0, 1, 1))).resize((S, S), Image.LANCZOS), (i % 6 * S, i // 6 * S))
+    # ชนิดที่ไม่มีไฟล์ใหม่ใช้รูปเดิมในแผ่น
+    o = Image.new('RGB', (S * 6, S * 4), '#cbb98e'); old = os.path.join(OUT, 'photos.webp'); has = lambda n: os.path.exists(os.path.join(src, n + '.png'))
+    if os.path.exists(old): o.paste(Image.open(old).convert('RGB'), (0, 0))
+    for i, n in enumerate(ORDER):
+        if has(n): o.paste(shot(os.path.join(src, n + '.png'), CROP.get(n, (0, 0, 1, 1))).resize((S, S), Image.LANCZOS), (i % 6 * S, i // 6 * S))
+    if has('firefly'): glow(o, S)
+    o.save(os.path.join(OUT, 'photos.webp'), quality=80)
+def glow(o, S):
     # หิ่งห้อยในเกมเป็นดวงไฟ เติมแสงให้รูปอ่านออก
     x0, y0 = ORDER.index('firefly') % 6 * S, ORDER.index('firefly') // 6 * S; t = np.asarray(o.crop((x0, y0, x0 + S, y0 + S)), float); y, x = np.mgrid[0:S, 0:S]
     for cx, cy, r in ((0.3, 0.32, 1.0), (0.66, 0.2, 0.6), (0.78, 0.62, 0.8), (0.47, 0.7, 0.5), (0.14, 0.74, 0.45)):
         d = np.hypot(x - cx * S, y - cy * S) / r; g = np.exp(-(d / 20) ** 2) * 0.45 + np.exp(-(d / 6) ** 2); t = t + g[..., None] * np.array([255, 226, 110]) * 0.95
     o.paste(Image.fromarray(np.uint8(np.clip(t, 0, 255))), (x0, y0))
-    o.save(os.path.join(OUT, 'photos.webp'), quality=80)
 
-paper(); tag(); leaf()
 if len(sys.argv) > 1: photos(sys.argv[1])
+else: paper(); tag(); leaf()

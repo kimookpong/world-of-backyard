@@ -1,5 +1,6 @@
-/** เนื้อเรื่อง บทที่ 1: กระดิ่งของส้ม และบทที่ 2: รังใต้ราก */
+/** เนื้อเรื่อง บทที่ 1: กระดิ่งของส้ม บทที่ 2: รังใต้ราก และบทที่ 3: แสงแรกบนยอดมะม่วง */
 import * as C from '../world/cave';
+import * as T from '../world/tree';
 import {
   ANTHILL,
   ANT_CAMP,
@@ -39,6 +40,17 @@ export interface Flags {
   glow: boolean;
   amber: boolean;
   repaired: boolean;
+  /* บทที่ 3 */
+  climb: boolean;
+  freed: boolean;
+  weave: boolean;
+  wind: boolean;
+  hollow: boolean;
+  /** ไล่ตะขาบไปแล้ว ไม่ต้องสู้ก็ผ่านได้ */
+  pede: boolean;
+  arena: boolean;
+  mantis: boolean;
+  home: boolean;
 }
 export const freshFlags = (): Flags => ({
   ate: false,
@@ -61,6 +73,15 @@ export const freshFlags = (): Flags => ({
   glow: false,
   amber: false,
   repaired: false,
+  climb: false,
+  freed: false,
+  weave: false,
+  wind: false,
+  hollow: false,
+  pede: false,
+  arena: false,
+  mantis: false,
+  home: false,
 });
 
 export interface Goal {
@@ -93,7 +114,38 @@ export const GOALS2: Goal[] = [
   { id: 'amber', text: 'เอาอำพันอุ่นจากห้องทรายเก่า', hint: 'กด C ย่องผ่านหลุมแมลงช้าง หรือปากรวดลงหลุมให้มันงับก่อน', done: (f) => f.amber },
   { id: 'repair', text: 'กลับไปหาราชินี', hint: 'ของครบสามอย่างแล้ว', done: (f) => f.repaired },
 ];
-export const currentGoal = (f: Flags): Goal | null => (f.done ? GOALS2 : GOALS).find((g) => !g.done(f)) ?? null;
+export const GOALS3: Goal[] = [
+  { id: 'climb', text: 'ไปที่โคนต้นมะม่วงฝั่งเหนือ', hint: 'ต้นใหญ่ชิดพุ่มไม้ด้านขวา ขี่ส้มไปได้เลย', done: (f) => f.climb },
+  {
+    id: 'fruit',
+    text: 'ปลดมะม่วงสุกที่ถ่วงกิ่งไว้',
+    hint: 'จิ้มขั้วด้วยหอก หรือกด G ปากรวดใส่ขั้ว ครบสามลูกกิ่งจะดีดขึ้น',
+    done: (f) => f.freed,
+  },
+  { id: 'weave', text: 'ทักมดช่างเย็บในรังใบไม้', hint: 'เดินไปสุดกิ่งที่ดีดขึ้นมา', done: (f) => f.weave },
+  {
+    id: 'wind',
+    text: 'ขี่ลมหอบไปกิ่งช่อดอก',
+    hint: 'กระโดดออกไปหากลีบดอกที่ลอยขึ้น แล้วค้าง Space กางร่ม ลมจะยกตัวเรา',
+    done: (f) => f.wind,
+  },
+  {
+    id: 'hollow',
+    text: 'ผ่านโพรงไม้เก่า',
+    hint: 'ตะขาบฟังเสียงเท้า กด C ย่องผ่าน ปากรวดล่อ หรือสู้โดยตีที่หัว',
+    done: (f) => f.hollow,
+  },
+  { id: 'rise', text: 'ขึ้นไปลานใบอ่อน', hint: 'ลมบางช่วงพัดเป็นจังหวะ รอให้กลีบดอกลอยก่อนค่อยกระโดด', done: (f) => f.arena },
+  {
+    id: 'mantis',
+    text: 'ขอทางจากผู้เฝ้ายอดไม้',
+    hint: 'ประลองด้วยหอกกับร่ม หรือยืนนิ่งๆ ให้มันดูจนพอใจ',
+    done: (f) => f.mantis,
+  },
+  { id: 'dawn', text: 'ชูลูกแก้วรับแสงแรกบนยอดมะม่วง', hint: 'ไปให้ถึงยอด แล้วรอเช้า', done: (f) => f.home },
+];
+export const currentGoal = (f: Flags): Goal | null =>
+  (f.repaired ? GOALS3 : f.done ? GOALS2 : GOALS).find((g) => !g.done(f)) ?? null;
 
 export const INTRO = [
   'ลูกแก้วลายกาแล็กซีกลิ้งหายเข้าไปใต้กระถางหลังบ้าน เราเลยหมอบลงไปล้วงมัน',
@@ -133,6 +185,44 @@ export const REPAIR = [
   'มันจะพาเจ้ากลับได้ เมื่อได้แสงแรกของเช้า จากที่ที่มองเห็นบ้านทั้งหลัง',
   'ในสวนนี้มีที่เดียว ยอดต้นมะม่วง ปู่ของเจ้าก็กลับบ้านจากตรงนั้น',
 ];
+/* ---------- บทที่ 3 ---------- */
+export const WEAVERS = [
+  'กิ่งดีดขึ้นมาแล้ว! พวกเราติดอยู่บนนี้สองวันเต็ม มะม่วงมันถ่วงทางลงหมด',
+  'ฉันมดช่างเย็บ บ้านเราใช้ไหมเย็บใบไม้ต่อกัน นอนพักในนี้ได้ อุ่นและไม่มีใครขึ้นมากวน',
+  'จะขึ้นยอดเหรอ ข้างหน้าไม่มีกิ่งต่อ มีแต่ลมหอบ เห็นกลีบดอกลอยขึ้นตรงไหน ตรงนั้นลมยกคนได้',
+  'พ้นลมไปเป็นโพรงไม้เก่า มีตะขาบนอนขดอยู่ มันตาแทบบอด แต่หูดีมาก',
+];
+export const WEAVERS_AGAIN = ['ลมหอบไม่เคยหยุดหรอก แค่บางช่วงมันพักหายใจ รอให้กลีบดอกลอยก่อนแล้วค่อยกระโดดนะ'];
+export const SINGER = [
+  'ข้านอนอยู่ใต้ดินมาหลายปี เพื่อขึ้นมาร้องเพลงบนกิ่งนี้แค่ไม่กี่สัปดาห์ คุ้มมาก',
+  'ลมข้างหน้าเหมือนเพลง มีจังหวะพัก อย่าโดดตอนมันเงียบ',
+  'ผู้เฝ้ายอดไม้ไม่ได้ใจร้ายหรอก นางเห็นแต่สิ่งที่ขยับ ใครยืนนิ่งได้ นางก็นับถือ',
+];
+export const WARDEN = [
+  'เด็กสองขา ใส่หมวกใบเดิม ข้าเฝ้ายอดไม้นี้ตามคำสั่งเสียของแม่ และแม่ของแม่',
+  'จะรับแสงแรกได้ ใจต้องกล้าพอจะสู้ หรือไม่ก็นิ่งพอจะไม่สู้ เลือกเอา',
+];
+export const WARDEN_BEATEN = ['พอแล้ว เจ้าอ่านคมแขนข้าออกทุกจังหวะ ข้าขอคำนับ', 'ใบอ่อนจะเปิดทางให้ ขึ้นไปเถิด ก่อนฟ้าสาง'];
+export const WARDEN_CALM = ['ไม่หนี ไม่สู้ ไม่แม้แต่กะพริบ เด็กผู้ชายคนนั้นก็ยืนแบบนี้เหมือนกัน', 'ใบอ่อนจะเปิดทางให้ ขึ้นไปเถิด ก่อนฟ้าสาง'];
+export const WARDEN_AFTER = ['ลมบนยอดแรงนะ จับหมวกไว้ให้ดี'];
+/** รอยสลักของปู่บนเปลือกไม้ */
+export const CARVINGS = [
+  'วันที่หนึ่ง ตัวเหลือนิดเดียว กลัวมาก แต่แมวยังไม่กินเรา',
+  'วันที่ห้า ลมพาเราข้ามมาได้ ถ้าแม่รู้ต้องโดนตีแน่',
+  'วันที่เก้า อย่าสู้กับตั๊กแตน แค่ยืนนิ่งๆ มันมองเห็นแต่สิ่งที่ขยับ',
+  'วันสุดท้าย เห็นบ้านทั้งหลังเลย ถ้าใครตามมาเจอ บอกแม่ว่าผมไม่ร้องไห้',
+];
+export const DAWN = [
+  'หลังคาบ้านอยู่ตรงนั้นเอง ใกล้กว่าที่คิด เห็นครบทุกหน้าต่าง',
+  'แสงแรกแตะยอดมะม่วง แล้วแตะลูกแก้วในมือเรา',
+  'กาแล็กซีข้างในหมุนช้าๆ ได้ยินเสียงคนฮัมเพลง เสียงเดียวกับตอนสานหมวก',
+];
+export const HOME = [
+  'หญ้าหดลงมาอยู่แค่ข้อเท้า กระถางแตกใบเดิมเล็กพอจะอุ้มได้',
+  'ส้มเดินมาถูขา มันจำเราได้ทั้งสองขนาด',
+  '"กลับมาทันข้าวเช้าพอดี" ปู่พูดโดยไม่เงยหน้าจากหมวกที่กำลังสาน',
+  'แล้วปู่ก็ยิ้ม "ตั๊กแตนตัวนั้น ยังยืนเฝ้าอยู่ไหม"',
+];
 export const MARBLE_TOTAL = MARBLES.length;
 
 /* ---------- นำทาง ---------- */
@@ -154,6 +244,9 @@ export interface Where {
   porters?: XZ;
   portersFollowing?: boolean;
   buds?: XZ[];
+  /** บนต้นมะม่วง: ขั้วที่ยังไม่หลุด และรอยสลักที่อ่านแล้ว */
+  aloft?: boolean;
+  stalks?: XZ[];
 }
 export interface Mark {
   at: XZ;
@@ -164,10 +257,39 @@ export interface Mark {
 }
 /** จุดหมายถัดไปของภารกิจปัจจุบัน จากสิ่งที่ผู้เล่นมีอยู่จริงตอนนี้ */
 export function nextMark(f: Flags, w: Where): Mark | null {
+  if (w.aloft) {
+    const at = treeMark(f, w);
+    return { ...at, ...T.treeRoute([w.x, w.z], at.at) };
+  }
   if (!f.done) return gardenMark(f, w);
+  if (f.repaired) {
+    if (w.under) return { name: 'ทางขึ้นสวน', at: C.GATE_OUT, ...C.route([w.x, w.z], C.GATE_OUT) };
+    return f.home ? null : { at: T.ROOTS, name: 'ต้นมะม่วง' };
+  }
   const m = nestMark(f, w);
   if (!m || !w.under) return m;
   return { ...m, ...C.route([w.x, w.z], m.at) };
+}
+function treeMark(f: Flags, w: Where): Mark {
+  const near = (l: XZ[]) =>
+    l.reduce((a, b) => (Math.hypot(a[0] - w.x, a[1] - w.z) <= Math.hypot(b[0] - w.x, b[1] - w.z) ? a : b));
+  switch (currentGoal(f)?.id) {
+    case 'fruit':
+      return w.stalks?.length ? { at: near(w.stalks), name: 'ขั้วมะม่วง' } : { at: T.WEAVER, name: 'รังใบไม้' };
+    case 'weave':
+      return { at: T.WEAVER, name: 'มดช่างเย็บ' };
+    case 'wind':
+      return { at: T.spotOf('bloom'), name: 'กิ่งช่อดอก' };
+    case 'hollow':
+      return { at: T.PASSED, name: 'ทางออกโพรงไม้' };
+    case 'rise':
+      return { at: T.spotOf('arena'), name: 'ลานใบอ่อน' };
+    case 'mantis':
+      return { at: T.spotOf('arena'), name: 'ผู้เฝ้ายอดไม้' };
+    case 'dawn':
+      return { at: T.DAWN_SPOT, name: 'ยอดมะม่วง' };
+  }
+  return { at: T.EXIT, name: 'ทางลงสวน' };
 }
 function nestMark(f: Flags, w: Where): Mark | null {
   const g = currentGoal(f)?.id;

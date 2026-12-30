@@ -1,10 +1,30 @@
 /** แผนที่วาดมือ: วงเล็กบน HUD หมุนตามกล้อง และแผ่นใหญ่เมื่อกด M */
 import * as C from '../world/cave';
+import * as T from '../world/tree';
 import * as W from '../world/terrain';
 
 type Ctx = CanvasRenderingContext2D;
 export type IconKind =
-  'camp' | 'elder' | 'bridge' | 'hole' | 'anthill' | 'cat' | 'nest' | 'exit' | 'silk' | 'honey' | 'queen' | 'bud';
+  | 'camp'
+  | 'elder'
+  | 'bridge'
+  | 'hole'
+  | 'anthill'
+  | 'cat'
+  | 'nest'
+  | 'exit'
+  | 'silk'
+  | 'honey'
+  | 'queen'
+  | 'bud'
+  | 'tree'
+  | 'mango'
+  | 'wind'
+  | 'pede'
+  | 'mantis'
+  | 'cicada'
+  | 'note';
+export type Realm = 'garden' | 'nest' | 'tree';
 export interface Icon {
   at: W.XZ;
   kind: IconKind;
@@ -16,7 +36,7 @@ export interface MapState {
   /** ทิศกล้อง และทิศที่ตัวเราหัน */
   cam: number;
   yaw: number;
-  below: boolean;
+  realm: Realm;
   /** รัศมีที่เห็นในวงเล็ก เป็นเซนติเมตร */
   span: number;
   clock: number;
@@ -174,10 +194,55 @@ function nest(): Sheet {
     for (const l of C.LUMPS) dot(g, l.x, l.z, l.s * 0.8, '#e07a30', 0.25);
   });
 }
-const sheets: { garden?: Sheet; nest?: Sheet } = {};
-const sheet = (below: boolean) => (below ? (sheets.nest ??= nest()) : (sheets.garden ??= garden()));
+/** กิ่งกับลานใบไม้เหนือสวนที่มองเห็นลิบๆ ข้างล่าง */
+function tree(): Sheet {
+  const far = rgb('#b9c98f'),
+    haze = rgb('#d8dcae');
+  const s = paint(T.TREE_X - 125, -145, 280, 250, 1, 4, (x, z) =>
+    mixTo(far, haze, W.vn(x * 0.06, z * 0.06) * 1.3 + (W.vn(x * 0.3, z * 0.3) - 0.5) * 0.4),
+  );
+  return pen(s, (g) => {
+    const limb = (b: T.Limb, extra: number, c: string) => {
+      g.strokeStyle = c;
+      for (let i = 1; i < b.pts.length; i++) {
+        g.beginPath();
+        g.moveTo(b.pts[i - 1][0], b.pts[i - 1][1]);
+        g.lineTo(b.pts[i][0], b.pts[i][1]);
+        g.lineWidth = 2 * W.lerp(b.r0, b.r1, i / b.pts.length) + extra;
+        g.stroke();
+      }
+    };
+    dot(g, T.TRUNK.x, T.TRUNK.z, 13, '#7a5a3a', 1);
+    for (const b of T.LIMBS) limb(b, 1.6, INK);
+    for (const d of T.DISCS) if (!d.leaf) dot(g, d.x, d.z, d.r, '#a98054', 1.6);
+    for (const b of T.LIMBS) limb(b, -0.4, '#a98054');
+    for (const d of T.DISCS) if (!d.leaf) dot(g, d.x, d.z, d.r - 0.8, '#b58c5e', 0);
+    for (const d of T.DISCS) {
+      if (!d.leaf) continue;
+      const c = d.id === 'arena' ? '#d98a68' : d.id === 'nest' ? '#7f9f3c' : '#a9c455',
+        n = Math.round(d.r) + 4;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283;
+        g.save();
+        g.translate(d.x + Math.sin(a) * d.r * 0.56, d.z + Math.cos(a) * d.r * 0.56);
+        g.rotate(-a);
+        g.beginPath();
+        g.ellipse(0, 0, d.r * 0.2, d.r * 0.5, 0, 0, 7);
+        g.fillStyle = c;
+        g.fill();
+        g.lineWidth = 0.45;
+        g.strokeStyle = INK;
+        g.stroke();
+        g.restore();
+      }
+    }
+  });
+}
+const sheets: Partial<Record<Realm, Sheet>> = {},
+  MAKE = { garden, nest, tree };
+const sheet = (r: Realm) => (sheets[r] ??= MAKE[r]());
 /** วาดแผ่นแผนที่ไว้ก่อนเริ่มเล่น จะได้ไม่สะดุดตอนลงรัง */
-export const prepareMaps = () => void (sheet(false), sheet(true));
+export const prepareMaps = () => void (sheet('garden'), sheet('nest'));
 
 /* ---------- ไอคอน: วาดตั้งตรงเสมอ ขนาดเป็นพิกเซล ---------- */
 const SHAPE: Record<IconKind, (g: Ctx, r: number) => void> = {
@@ -290,6 +355,61 @@ const SHAPE: Record<IconKind, (g: Ctx, r: number) => void> = {
       ],
       '#f3b63a',
     ),
+  tree: (g, r) => (
+    g.strokeRect(-r * 0.18, 0, r * 0.36, r),
+    blob(g, 0, -r * 0.35, r * 0.85, '#5f8f2c'),
+    blob(g, r * 0.3, -r * 0.1, r * 0.22, '#ffb52a')
+  ),
+  mango: (g, r) => {
+    g.beginPath();
+    g.ellipse(0, 0, r * 0.72, r, 0.4, 0, 7);
+    g.fillStyle = '#ffb52a';
+    g.fill();
+    g.stroke();
+  },
+  wind: (g, r) => {
+    for (const k of [-0.6, 0.1, 0.8]) {
+      g.beginPath();
+      g.moveTo(-r, k * r);
+      g.quadraticCurveTo(-r * 0.3, k * r - r * 0.6, r * 0.2, k * r);
+      g.quadraticCurveTo(r * 0.6, k * r + r * 0.4, r, k * r - r * 0.3);
+      g.stroke();
+    }
+  },
+  pede: (g, r) => {
+    for (let i = 0; i < 5; i++) blob(g, -r + i * r * 0.5, Math.sin(i * 1.4) * r * 0.4, r * 0.38, i === 4 ? '#e07a2c' : '#8f2c16');
+  },
+  mantis: (g, r) => (
+    poly(
+      g,
+      [
+        [-r, -r * 0.6],
+        [r, -r * 0.6],
+        [0, r],
+      ],
+      '#8fbf3c',
+    ),
+    blob(g, -r * 0.75, -r * 0.55, r * 0.34, '#e6ee9a'),
+    blob(g, r * 0.75, -r * 0.55, r * 0.34, '#e6ee9a')
+  ),
+  cicada: (g, r) => (
+    blob(g, 0, 0, r * 0.75, '#7d8f34'),
+    blob(g, -r * 0.6, -r * 0.6, r * 0.25, '#b8402a'),
+    blob(g, r * 0.6, -r * 0.6, r * 0.25, '#b8402a')
+  ),
+  note: (g, r) => (
+    poly(
+      g,
+      [
+        [-r * 0.8, -r],
+        [r * 0.8, -r * 0.85],
+        [r * 0.75, r],
+        [-r * 0.85, r * 0.9],
+      ],
+      '#d9b27c',
+    ),
+    g.strokeRect(-r * 0.35, -r * 0.2, r * 0.7, r * 0.6)
+  ),
   bud: (g, r) => (g.strokeRect(-r * 0.15, 0, r * 0.3, r), blob(g, 0, -r * 0.1, r * 0.7, '#4fd0c8')),
 };
 function blob(g: Ctx, x: number, y: number, r: number, c: string) {
@@ -361,7 +481,7 @@ export function drawMini(s: MapState) {
     c = S / 2,
     ring = S * 0.052,
     rad = c - ring * 1.9,
-    m = sheet(s.below);
+    m = sheet(s.realm);
   span += (s.span - span) * 0.12;
   const k = rad / span,
     co = Math.cos(s.cam),
@@ -375,7 +495,7 @@ export function drawMini(s: MapState) {
   g.save();
   g.beginPath();
   g.arc(c, c, rad, 0, 7);
-  g.fillStyle = s.below ? '#523b2a' : PAPER;
+  g.fillStyle = s.realm === 'nest' ? '#523b2a' : s.realm === 'tree' ? '#c6d29a' : PAPER;
   g.fill();
   g.clip();
   g.translate(c, c);
@@ -414,16 +534,19 @@ export function drawMini(s: MapState) {
 /* ---------- แผ่นใหญ่ ---------- */
 export function openMap(s: MapState) {
   const d = $<HTMLDialogElement>('map'),
-    m = sheet(s.below),
-    names: { at: W.XZ; name: string }[] = s.below
-      ? C.CHAMBERS.map((c) => ({ at: [c.x, c.z - (c.id === 'throne' ? 13 : c.r * 0.5)], name: c.name }))
-      : [
-          { at: [W.pathX(-46) + 27, -46], name: 'ร่องน้ำ' },
-          { at: W.fromPot(13, 0), name: 'กระถางแตก' },
-          { at: [0, 13], name: 'ฝั่งใต้' },
-          { at: [-46, -90], name: 'ฝั่งเหนือ' },
-        ];
-  d.innerHTML = `<h2>${s.below ? 'แผนที่รังมด' : 'แผนที่สวนหลังบ้าน'}</h2><canvas role="img" aria-label="แผนที่ เราอยู่ที่ลูกศรสีแดง${s.goal ? ` จุดหมายคือ${s.goalName}` : ''}"></canvas><div class="foot"><button>ปิด</button><span>ลูกศรแดงคือเรา${s.goal ? ` จุดเหลืองคือ${s.goalName}` : ''}</span></div>`;
+    m = sheet(s.realm),
+    names: { at: W.XZ; name: string }[] =
+      s.realm === 'tree'
+        ? T.DISCS.filter((d) => d.name !== 'ใบลอย').map((d) => ({ at: [d.x, d.z - d.r - 3], name: d.name }))
+        : s.realm === 'nest'
+          ? C.CHAMBERS.map((c) => ({ at: [c.x, c.z - (c.id === 'throne' ? 13 : c.r * 0.5)], name: c.name }))
+          : [
+              { at: [W.pathX(-46) + 27, -46], name: 'ร่องน้ำ' },
+              { at: W.fromPot(13, 0), name: 'กระถางแตก' },
+              { at: [0, 13], name: 'ฝั่งใต้' },
+              { at: [-46, -90], name: 'ฝั่งเหนือ' },
+            ];
+  d.innerHTML = `<h2>${{ garden: 'แผนที่สวนหลังบ้าน', nest: 'แผนที่รังมด', tree: 'แผนที่ต้นมะม่วง' }[s.realm]}</h2><canvas role="img" aria-label="แผนที่ เราอยู่ที่ลูกศรสีแดง${s.goal ? ` จุดหมายคือ${s.goalName}` : ''}"></canvas><div class="foot"><button>ปิด</button><span>ลูกศรแดงคือเรา${s.goal ? ` จุดเหลืองคือ${s.goalName}` : ''}</span></div>`;
   d.showModal();
   const cv = d.querySelector('canvas')!,
     g = cv.getContext('2d')!,

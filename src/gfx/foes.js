@@ -156,9 +156,9 @@ export function placeRoller(b, dt, t) {
 
 /* ---------- ละอองตอนโดน ---------- */
 const BITS = 48,
-  bitM = new THREE.MeshBasicNodeMaterial({ fog: false }),
-  bits = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), bitM, BITS),
-  B = Array.from({ length: BITS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, s: 0 }));
+  bitM = new THREE.MeshBasicNodeMaterial({ fog: false });
+export const bits = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), bitM, BITS);
+const B = Array.from({ length: BITS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, s: 0 }));
 bits.frustumCulled = false;
 bits.visible = false;
 bits.setColorAt(0, new THREE.Color('#fff'));
@@ -186,7 +186,7 @@ export function burst(x, y, z, col, n = 10, power = 6) {
 /* ---------- ดาววนเหนือหัวตอนมึน = ช่องให้สวน ---------- */
 const starM = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
 starM.colorNode = vertexColor().mul(1.6);
-const stars = (() => {
+export const stars = (() => {
   const S = new THREE.Shape(),
     G = [];
   for (let i = 0; i < 10; i++) {

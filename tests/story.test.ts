@@ -44,10 +44,15 @@ describe('นำทาง', () => {
     expect(nextMark(flags({ north: true, mouse: true }), at(W.SPAWN))!.name).toBe('โพรงหนู');
     expect(nextMark(flags({ north: true, mouse: true, antsHome: true }), at(W.SPAWN))!.name).toBe('สะพานมด');
   });
-  it('จบบทที่ 2 แล้วไม่ชี้อะไร', () => {
+  it('จบบทที่ 2 แล้วชี้ต้นมะม่วง จบเรื่องแล้วไม่ชี้อะไร', () => {
     const f = flags({ done: true, nest: true, cloaked: true, queen: true, honey: true, glow: true, amber: true, repaired: true });
-    expect(nextMark(f, at(W.SPAWN))).toBeNull();
-    expect(currentGoal(f)).toBeNull();
+    expect(nextMark(f, at(W.SPAWN))!.name).toBe('ต้นมะม่วง');
+    const end = {
+      ...f,
+      ...{ climb: true, freed: true, weave: true, wind: true, hollow: true, arena: true, mantis: true, home: true },
+    };
+    expect(nextMark(end, at(W.SPAWN))).toBeNull();
+    expect(currentGoal(end)).toBeNull();
     expect(nextMark(f, at([600, -50], { under: true, cloak: 50 }))!.name).toBe('ทางขึ้นสวน');
   });
 });

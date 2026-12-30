@@ -79,11 +79,11 @@ export function setVolume(v: number) {
   if (ctx) out.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
 }
 export const getVolume = () => volume;
-export function ambience(night: number, height: number, below = false) {
+export function ambience(night: number, height: number, below = false, breeze = 0) {
   if (!ctx) return;
   crickets.gain.setTargetAtTime(night, ctx.currentTime, 0.8);
   hum.gain.setTargetAtTime(below ? 0.09 : 0, ctx.currentTime, 0.8);
-  wind.gain.setTargetAtTime(below ? 0.012 : 0.04 + Math.min(0.1, height * 0.004), ctx.currentTime, 0.4);
+  wind.gain.setTargetAtTime(below ? 0.012 : 0.04 + Math.min(0.1, height * 0.004) + breeze * 0.16, ctx.currentTime, 0.4);
 }
 function tone(f: number, dur: number, vol: number, o: { type?: OscillatorType; to?: number; delay?: number } = {}) {
   if (!ctx) return;
@@ -191,6 +191,28 @@ export const sfx = {
   tick: () => {
     for (let i = 0; i < 8; i++)
       tone(520 + i * 46, 0.05, 0.12, { type: 'triangle', to: 380, delay: 0.8 * (1 - (1 - i / 8) ** 1.6) });
+  },
+  /** ตั๊กแตนง้างแขน: ใบมีดเสียดกัน */
+  draw: () => {
+    hiss(3200, 0.5, 0.12, 5);
+    tone(680, 0.55, 0.07, { type: 'triangle', to: 1500 });
+  },
+  slash: (p: number) => {
+    hiss(2600, 0.16, 0.3 * p, 1.2);
+    tone(900, 0.12, 0.08 * p, { type: 'triangle', to: 260 });
+  },
+  /** ตะขาบ: ขานับสิบกรอกับเปลือกไม้ */
+  hiss: () => {
+    for (let i = 0; i < 14; i++) tone(230 + (i % 3) * 60, 0.03, 0.08, { type: 'square', delay: i * 0.055 });
+    hiss(4200, 0.7, 0.1, 2);
+  },
+  creak: () => {
+    for (let i = 0; i < 7; i++) tone(120 + i * 16, 0.12, 0.1, { type: 'sawtooth', to: 90 + i * 14, delay: i * 0.13 });
+    hiss(600, 0.9, 0.16, 0.7);
+  },
+  cicada: (v: number) => {
+    for (let i = 0; i < 52; i++)
+      tone(3900 + (i % 2) * 260, 0.035, 0.022 * v * Math.sin(((i + 1) / 53) * Math.PI), { type: 'sawtooth', delay: i * 0.05 });
   },
   won: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.4, 0.09, { type: 'triangle', delay: i * 0.08 })),
   tap: () => tone(980, 0.07, 0.18, { type: 'triangle', to: 500 }),

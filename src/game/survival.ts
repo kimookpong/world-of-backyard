@@ -49,7 +49,11 @@ export function tickBody(b: Body, e: Exposure, dt: number): ('food' | 'water' | 
 /* ---------- เป้ ---------- */
 export type Bag = Record<Material | 'berry' | 'dew', number>;
 /** ของที่ศัตรูทิ้งไว้ตอนถอย ใส่เท่าที่เป้ยังมีที่ คืนรายการที่ได้จริง */
-export const LOOT = { spider: { fiber: 2, thorn: 1 }, roller: { berry: 1, resin: 1 } } satisfies Record<string, Partial<Bag>>;
+export const LOOT = {
+  spider: { fiber: 2, thorn: 1 },
+  roller: { berry: 1, resin: 1 },
+  pede: { thorn: 2, resin: 1 },
+} satisfies Record<string, Partial<Bag>>;
 export function takeLoot(bag: Bag, from: keyof typeof LOOT): (keyof Bag)[] {
   const got: (keyof Bag)[] = [];
   for (const [k, n] of Object.entries(LOOT[from]) as [keyof Bag, number][])

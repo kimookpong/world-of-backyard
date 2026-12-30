@@ -1,4 +1,5 @@
 import { isCave, resolveCave } from './cave';
+import { ABYSS, MANGO, MANGO_R, isTree, resolveTree, treeGround } from './tree';
 import { BRIDGE, MUSHROOMS, POT, ROCKS, WATER_Y, capRadius, capTop, fromPot, heightAt, toPot } from './terrain';
 
 export interface Pushable {
@@ -13,12 +14,15 @@ export interface Body {
   z: number;
 }
 
+export type Surface = 'soil' | 'cap' | 'rock' | 'bridge' | 'bark' | 'leaf';
 /** สิ่งที่ยืนหรือชนได้ในโลก */
 export class World {
   bridgeOpen = false;
   shards: Pushable[] = [];
   /** สัตว์ที่ขวางทาง อัปเดตทุกเฟรม */
   movers: { x: number; z: number; r: number }[] = [];
+  /** บนต้นมะม่วง: ใบอ่อนยังหุบปิดทาง และกำลังย่องจึงไม่ก้าวพ้นขอบ */
+  tree = { veil: false, hold: false };
 
   /** ระดับพื้นสะพานมดที่ตำแหน่ง z */
   deck(z: number) {
@@ -27,8 +31,12 @@ export class World {
   }
 
   /** พื้นผิวสูงสุดที่เท้าระดับ y ยืนได้ และชนิดของมัน */
-  ground(x: number, z: number, y: number): { y: number; kind: 'soil' | 'cap' | 'rock' | 'bridge' } {
-    let best: { y: number; kind: 'soil' | 'cap' | 'rock' | 'bridge' } = { y: heightAt(x, z), kind: 'soil' };
+  ground(x: number, z: number, y: number): { y: number; kind: Surface; main?: boolean } {
+    if (isTree(x)) {
+      const l = treeGround(x, z, y);
+      return l ? { y: l.y, kind: l.leaf ? 'leaf' : 'bark', main: l.main } : { y: ABYSS, kind: 'soil' };
+    }
+    let best: { y: number; kind: Surface } = { y: heightAt(x, z), kind: 'soil' };
     if (isCave(x)) return best;
     if (this.bridgeOpen && Math.abs(x - BRIDGE.x) < BRIDGE.half && z < BRIDGE.z0 && z > BRIDGE.z1) {
       const top = this.deck(z);
@@ -53,6 +61,10 @@ export class World {
   /** ดันตัวผู้เล่นออกจากสิ่งกีดขวาง */
   resolve(p: Body, prev: { x: number; z: number }) {
     if (isCave(p.x)) return resolveCave(p);
+    if (isTree(p.x)) {
+      for (const m of this.movers) shove(p, m);
+      return resolveTree(p, prev, this.tree);
+    }
     const push = (x: number, z: number, r: number) => {
       const a = p.x - x,
         b = p.z - z,
@@ -62,6 +74,7 @@ export class World {
         p.z = z + (b / l) * r;
       }
     };
+    push(...MANGO, MANGO_R);
     for (const m of MUSHROOMS) if (p.y < capTop(m) - m.s) push(m.x, m.z, 0.2 * m.s + 0.3);
     for (const k of ROCKS) if (p.y < k.top - 0.75) push(k.x, k.z, k.r + 0.25);
     for (const s of this.shards) if (!s.down && p.y < heightAt(s.x, s.z) + 8) push(s.x, s.z, s.r + 0.35);
@@ -91,6 +104,15 @@ export class World {
   }
 }
 
+const shove = (p: Body, m: { x: number; z: number; r: number }) => {
+  const a = p.x - m.x,
+    b = p.z - m.z,
+    l = Math.hypot(a, b) || 0.01;
+  if (l < m.r && p.y < heightAt(m.x, m.z) + m.r * 1.6) {
+    p.x = m.x + (a / l) * m.r;
+    p.z = m.z + (b / l) * m.r;
+  }
+};
 export const insidePot = (x: number, z: number) => {
   const { u, v } = toPot(x, z);
   return u > 0 && u < POT.length && Math.abs(v) < 12;

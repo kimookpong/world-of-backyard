@@ -189,7 +189,7 @@ export function createNest(g) {
     pl.yaw = Math.PI + 0.5;
     V.galaxy.visible = true;
     V.uMend.value = 0;
-    g.startCut({ stage: 'nest', t: 0, said: false });
+    g.startCut({ stage: 'nest', t: 0, said: false, cam: cutCamera, focus: 11 });
   }
   /** ฉากซ่อมลูกแก้ว คืนจุดกล้อง */
   function cutCamera(cut, pos, look) {
@@ -231,7 +231,6 @@ export function createNest(g) {
     guards,
     lions,
     enter,
-    cutCamera,
     load() {
       const f = flags();
       if (f.honey) {

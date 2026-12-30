@@ -1,6 +1,7 @@
 /** รูปร่างพื้นดินและการจัดวางของบทที่ 1 (1 หน่วย = 1 ซม.) ไม่พึ่ง three.js เพื่อให้ทดสอบได้ */
 import { fbm, lerp, makeRandom, sstep, vn, type XZ } from './noise';
 import { caveFloor, isCave } from './cave';
+import { ROOTS, TREE_X, isTree, treeFloor } from './tree';
 export * from './noise';
 
 export const BOUNDS = { x0: -85, x1: 85, z0: -130, z1: 40 };
@@ -61,7 +62,7 @@ const CLEAR: [number, number, number][] = [
 
 /** ร่องน้ำตัดขวางสวน แบ่งฝั่งใต้ (ปลอดภัย) กับฝั่งเหนือ (ถิ่นแมว) */
 export const channelZ = (x: number) => -46 + Math.sin(x * 0.06 + 0.6) * 3.2;
-export const channelDist = (x: number, z: number) => (isCave(x) ? 999 : Math.abs(z - channelZ(x)));
+export const channelDist = (x: number, z: number) => (isCave(x) || isTree(x) ? 999 : Math.abs(z - channelZ(x)));
 
 const hills = (x: number, z: number) => (fbm(x * 0.021 + 3, z * 0.021) - 0.5) * 15;
 export const WATER_Y = (() => {
@@ -77,10 +78,11 @@ export const inYard = (x: number, z: number) => Math.hypot(x - ROLLER_HOME[0], z
 /** 1 = ดงหญ้า, 0 = ทางเดินหรือลาน */
 export const openness = (x: number, z: number) =>
   wildness(x, z) *
-  sstep(Math.hypot(x - ROLLER_HOME[0], z - ROLLER_HOME[1]) + (vn(x * 0.25, z * 0.25) - 0.5) * 3, YARD * 0.78, YARD * 1.2);
+  sstep(Math.hypot(x - ROLLER_HOME[0], z - ROLLER_HOME[1]) + (vn(x * 0.25, z * 0.25) - 0.5) * 3, YARD * 0.78, YARD * 1.2) *
+  sstep(Math.hypot(x - ROOTS[0], z - ROOTS[1]) + (vn(x * 0.25, z * 0.25) - 0.5) * 4, 8, 13);
 /** ความรกก่อนถางลานซ้อม ใช้สุ่มวางของ ของทั้งสวนจึงอยู่ที่เดิม */
 export const wildness = (x: number, z: number) => {
-  if (isCave(x)) return 0;
+  if (isCave(x) || isTree(x)) return 0;
   let m = sstep(Math.abs(x - pathX(z)) + (vn(x * 0.3, z * 0.3) - 0.5) * 3, 2.6, 7.5);
   for (const [cx, cz, r] of CLEAR)
     m *= sstep(Math.hypot(x - cx, z - cz) + (vn(x * 0.25, z * 0.25) - 0.5) * 4, r * 0.72, r * 1.25);
@@ -92,6 +94,7 @@ export const wildness = (x: number, z: number) => {
 
 export const heightAt = (x: number, z: number) => {
   if (isCave(x)) return caveFloor(x, z);
+  if (isTree(x)) return treeFloor(x, z);
   let h = hills(x, z) + (fbm(x * 0.1, z * 0.1 + 9, 3) - 0.5) * 2.6 + openness(x, z) * 0.9;
   const hill = Math.hypot(x - ANTHILL[0], z - ANTHILL[1]);
   if (hill < 8) h += 3.6 * sstep(hill, 7.5, 1.8) - 2.4 * sstep(hill, 1.9, 0.5);
@@ -112,7 +115,7 @@ export const potFloor = () => POT_FLOOR;
 const nearWater = (x: number, z: number) => channelDist(x, z) < 6.5 || Math.hypot(x - PUDDLE.x, z - PUDDLE.z) < PUDDLE.r * 1.4;
 export const waterDepth = (x: number, z: number) => (nearWater(x, z) ? Math.max(0, WATER_Y - heightAt(x, z)) : 0);
 export const isDeepWater = (x: number, z: number) => waterDepth(x, z) > 1.15;
-export const isNorth = (x: number, z: number) => !isCave(x) && z < channelZ(x);
+export const isNorth = (x: number, z: number) => !isCave(x) && !isTree(x) && z < channelZ(x);
 
 /** สะพานมด อยู่ตรงที่ทางเดินตัดร่องน้ำ */
 export const BRIDGE = (() => {
@@ -227,6 +230,9 @@ export const MARBLES: Marble[] = [
   onLand(48, -78, '#ffffff', 'ลูกใส มองแล้วเห็นโลกกลับหัว'),
   onLand(...CAT_BED, '#d43a2a', 'ลูกสีแดง อยู่ในที่นอนของส้มจริงๆ ด้วย'),
   onLand(...fromPot(4.6, -4), '#7a8cff', 'ลูกลายกาแล็กซี ลูกที่ทำให้เรามาอยู่ตรงนี้'),
+  // บนต้นมะม่วง: ต่อท้ายเสมอ เพราะเซฟจำลูกแก้วด้วยลำดับ
+  onLand(TREE_X + 121, 16, '#ffb03a', 'ลูกสีมะม่วงสุก มีชื่อปู่ขีดไว้จางๆ'),
+  onLand(TREE_X - 36, 0, '#7fd06a', 'ลูกสีใบอ่อน ปู่คงทำหล่นตอนปีนขึ้นมา'),
 ];
 
 export interface Rock {

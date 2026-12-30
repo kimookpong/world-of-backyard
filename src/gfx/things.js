@@ -871,7 +871,8 @@ export function updateGuide(dt, p, to, hush = false) {
     x = p.x + (dx / d) * L,
     z = p.z + (dz / d) * L;
   uFrom.value.set(p.x, p.y + 1.2, p.z);
-  uTo.value.set(x, heightAt(x, z) + 2, z);
+  // บนต้นไม้ข้างหน้าอาจเป็นอากาศ เส้นนำจึงไม่ทิ้งตัวลงเหว
+  uTo.value.set(x, Math.max(heightAt(x, z) + 2, p.y - 1), z);
 }
 
 /* ---------- เงานก: วนบนพื้นใกล้ตัวเรา แล้วหดเข้ามาตอนโฉบ ---------- */
