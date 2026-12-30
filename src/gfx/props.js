@@ -56,7 +56,7 @@ import {
   std,
   phy,
   shadowed,
-  nearFade,
+  fades,
   wind,
   R,
   QT,
@@ -111,7 +111,7 @@ const spots = (n, f, range = [-66, 66, -126, 26]) => {
     mix(0.55, 1.15, n),
   );
   const fine = mx_noise_float(positionWorld.mul(9));
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = m.colorNode.mul(fine.mul(0.16).add(1));
   m.roughnessNode = mix(0.9, 0.55, n);
   const L = [];
@@ -151,7 +151,7 @@ const spots = (n, f, range = [-66, 66, -126, 26]) => {
   m.colorNode = mix(mix(color('#6a3413'), color('#c07b2c'), n), color('#8e9a36'), smoothstep(0.72, 0.8, r).mul(0.8))
     .mul(mix(1, 0.7, v))
     .mul(mix(1.7, 1, smoothstep(0, 0.03, u)));
-  m.opacityNode = nearFade();
+  fades(m);
   m.emissiveNode = mix(color('#ff8a2a'), color('#d6e04a'), smoothstep(0.72, 0.8, r))
     .mul(U.sunC)
     .mul(U.sunI)
@@ -202,7 +202,7 @@ const spots = (n, f, range = [-66, 66, -126, 26]) => {
       .mul(smoothstep(0.3, 0.9, t))
       .mul(r.mul(0.75)),
   );
-  m.opacityNode = nearFade();
+  fades(m);
   m.emissiveNode = mix(color('#ff9c10'), color('#ffe9c4'), smoothstep(0.1, 0.55, t))
     .mul(U.sunC)
     .mul(U.sunI)
@@ -259,11 +259,11 @@ export const FLOWERS = [];
   G.push(part(ball(14, 8), '#4a6a1c', { p: [0, -0.12, 0], s: [0.62, 0.42, 0.62] }));
   const head = mergeGeometries(G);
   const hm = std({ side: THREE.DoubleSide, roughness: 0.55 });
-  hm.opacityNode = nearFade();
+  fades(hm);
   hm.colorNode = vertexColor();
   hm.emissiveNode = vertexColor().mul(U.sunC).mul(U.sunI).mul(backlit(1.5)).mul(0.05);
   const sm = std({ roughness: 0.7 });
-  sm.opacityNode = nearFade();
+  fades(sm);
   sm.colorNode = mix(color('#5b3d1f'), color('#6f8f2c'), uv().x);
   sm.emissiveNode = U.trans.mul(U.transI).mul(backlit(2)).mul(0.12);
   const near = [
@@ -334,11 +334,11 @@ let mimMesh;
   g.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3));
   const m = std({ side: THREE.DoubleSide, roughness: 0.6 });
   const c = mix(color('#a1286e'), mix(color('#ee86c4'), color('#fff0d8'), smoothstep(0.82, 1, uv().y)), uv().y);
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = c;
   m.emissiveNode = c.mul(U.sunC).mul(U.sunI).mul(backlit(1.4).mul(0.16).add(0.012));
   const sm = std({ roughness: 0.7 });
-  sm.opacityNode = nearFade();
+  fades(sm);
   sm.colorNode = mix(color('#5a2a20'), color('#8a5a34'), uv().x);
   const stalks = [];
   const L = [];
@@ -385,7 +385,7 @@ let mimMesh;
       0.06,
     ),
     lm = std({ side: THREE.DoubleSide, roughness: 0.6 });
-  lm.opacityNode = nearFade();
+  fades(lm);
   lm.colorNode = mix(color('#2f5a12'), color('#7fa62c'), uv().y);
   lm.emissiveNode = U.trans.mul(U.transI).mul(backlit(2)).mul(0.28);
   mimMesh = new THREE.InstancedMesh(lf, lm, MIMOSA.length * 26);
@@ -470,7 +470,7 @@ export function updateMimosa(px, pz, py, dt) {
     y = positionGeometry.y,
     a = T.atan(positionGeometry.z, positionGeometry.x),
     q = length(positionGeometry.xz);
-  m.opacityNode = nearFade();
+  fades(m);
   const under = smoothstep(0.0, 0.08, y.sub(float(0.02)));
   const wart = smoothstep(0.62, 0.7, mx_noise_float(positionGeometry.mul(5.5)).mul(0.5).add(0.5)).mul(smoothstep(0.15, 0.5, y));
   const topc = mix(mix(color('#e07a35'), color('#7d2f14'), smoothstep(0.2, 1, y)), color('#fff2d5'), wart);
@@ -494,7 +494,7 @@ export function updateMimosa(px, pz, py, dt) {
   const n = mx_fractal_noise_float(positionWorld.mul(vec3(1.4, 1.4, 1.4)), 3)
     .mul(0.5)
     .add(0.5);
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = mix(color('#3c2817'), color('#94744f'), n);
   for (const [x, z, l, y, r] of [
     [-38, -20, 26, 0.5, 0.8],
@@ -552,7 +552,7 @@ export function updateMimosa(px, pz, py, dt) {
         .mul(smoothstep(26, 2, positionWorld.y))
         .mul(0.7),
     );
-    return m;
+    return fades(m);
   };
   const pot = new THREE.Mesh(
     new THREE.LatheGeometry(
@@ -619,6 +619,7 @@ export function updateMimosa(px, pz, py, dt) {
     );
   }
   jar.position.set(JAR[0], HEIGHT(...JAR) - 3, JAR[1]);
+  fades(jar.material);
   scene.add(shadowed(jar, true));
   const bam = std({ roughness: 0.5 }),
     L = [];

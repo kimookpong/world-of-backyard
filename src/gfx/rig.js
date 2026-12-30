@@ -17,18 +17,22 @@ for (const s of 'LR')
 Object.assign(PARENT, { cape1: 'chest', cape2: 'cape1', cape3: 'cape2', wingL: 'chest', wingR: 'chest' });
 
 /** ไฟล์บีบแบบ gzip ข้างในคือ ความยาวหัวเรื่อง, JSON, แล้วตามด้วยข้อมูลจุดเรียงกัน */
-export async function readModel(url) {
+export async function unpack(url) {
   const zip = (await fetch(url)).body.pipeThrough(new DecompressionStream('gzip')),
     buf = await new Response(zip).arrayBuffer(),
     len = new DataView(buf).getUint32(0, true),
-    head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))),
-    n = head.verts;
+    head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)));
   let at = 4 + len;
   const take = (T, k) => {
     const a = new T(buf, at, k);
     at += a.byteLength;
     return a;
   };
+  return { head, take };
+}
+export async function readModel(url) {
+  const { head, take } = await unpack(url),
+    n = head.verts;
   const p = take(Uint16Array, n * 4),
     q = take(Int8Array, n * 4),
     uv = take(Uint16Array, n * 2),

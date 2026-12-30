@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mix, smoothstep, sin, uv, hash, varying, instanceIndex, color } from 'three/tsl';
-import { scene, U, backlit, std, shadowed, NORMAL, QT, E, P, S, nearFade, part, ball, limb, chitin, leafGeo } from './stage.js';
+import { scene, U, backlit, std, shadowed, NORMAL, QT, E, P, S, fades, part, ball, limb, chitin, leafGeo } from './stage.js';
 import { EYE } from './insects.js';
 
 // 7) มดแดงขนใบไม้: InstancedMesh ทั้งขบวน
 export const ANT_N = 46;
 const antM = chitin({ roughness: 0.3 });
-antM.opacityNode = nearFade();
+fades(antM);
 export const ANT = (() => {
   const c = '#b5400f',
     G = [
@@ -69,7 +69,7 @@ export const ANT = (() => {
       ANT_N * 6,
     );
   const lm = std({ side: THREE.DoubleSide, roughness: 0.5 });
-  lm.opacityNode = nearFade();
+  fades(lm);
   const lu = uv().x.sub(0.5).abs(),
     lv = smoothstep(0.72, 1, sin(uv().y.mul(44).sub(lu.mul(24)))).max(smoothstep(0.035, 0.0, lu));
   lm.colorNode = mix(color('#4d7a18'), color('#93b534'), varying(hash(instanceIndex))).mul(mix(1, 1.45, lv));

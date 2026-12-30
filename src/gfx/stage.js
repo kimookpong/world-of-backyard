@@ -27,7 +27,9 @@ import {
   mx_fractal_noise_float,
   fog,
   Discard,
-  screenCoordinate,
+  screenUV,
+  positionView,
+  perspectiveDepthToViewZ,
   vertexColor,
 } from 'three/tsl';
 import { heightAt as HEIGHT, lerp, makeRandom } from '../world/terrain';
@@ -217,22 +219,117 @@ export const shadowed = (m, c = true, r = true) => {
   m.receiveShadow = r;
   return m;
 };
-// พืชที่บังกล้องหรือบังตัวเอก จะค่อยๆ จางด้วย dither (ไม่ต้องเรียงลำดับความโปร่งใส)
-export const nearFade = Fn(() => {
+/* ---------- ของที่บังกล้องหรือบังตัวเอก: โปร่งแสง ----------
+   ภาพหลักเว้นส่วนที่บังไว้ แล้ววาดส่วนนั้นอีกชั้นด้วย "เงาแฝด" ที่เลเยอร์ GHOST
+   ชั้นนั้นเก็บเฉพาะค่าที่ทึบที่สุดของแต่ละจุด (blend แบบ max) จึงไม่ต้องเรียงลำดับ และซ้อนกี่ใบก็ไม่ทึบขึ้น */
+const GHOST = 1,
+  SOLID = 0.9, // เกินค่านี้ภาพหลักวาดเอง ช่วง 0.9 ถึง 1 วาดซ้อนกันทั้งสองชั้นเพื่อไม่ให้เห็นรอยต่อ
+  VEIL = 0.13; // ความทึบที่เหลือไว้ตรงหน้าตัวเอก ให้ยังรู้ว่ามีอะไรบัง
+/** 1 = ทึบ 0 = หายไป */
+export const clearness = Fn(() => {
   const v = positionWorld.sub(uCam),
-    d = length(positionWorld.sub(cameraPosition)),
     axis = uPlayer.add(vec3(0, 1.1, 0)).sub(uCam),
     L = length(axis),
     a = axis.div(L),
     t = dot(v, a),
     rad = length(v.sub(a.mul(t)));
-  const n = hash(screenCoordinate.x.floor().add(screenCoordinate.y.floor().mul(913)));
-  const corridor = smoothstep(mix(0.7, 1.35, t.div(L)), mix(1.5, 2.7, t.div(L)), rad)
-    .max(smoothstep(L.sub(1.3), L.sub(0.2), t))
+  const corridor = smoothstep(mix(0.7, 1.35, t.div(L)), mix(1.9, 3.3, t.div(L)), rad)
+    .max(smoothstep(L.sub(0.9), L.sub(0.1), t))
     .max(smoothstep(0.2, -0.2, t));
-  Discard(min(smoothstep(1.4, 4.2, d), corridor).lessThan(n.mul(0.97).add(0.015)));
+  return min(smoothstep(1.2, 4.6, length(v)), mix(VEIL, 1, corridor));
+});
+/** ใช้เป็น opacityNode ของทุกอย่างที่ยอมให้มองทะลุเมื่อบังกล้อง */
+export const nearFade = Fn(() => {
+  Discard(clearness().lessThan(SOLID));
   return float(1);
 });
+const fading = new Map();
+/** บอกว่าวัสดุนี้โปร่งแสงได้เมื่อบังกล้อง cut = เงื่อนไขทิ้งพิกเซลของวัสดุเอง keep = 1 คือห้ามโปร่ง */
+export const fades = (m, cut = null, keep = null) => {
+  const see = () => (keep ? clearness().max(keep) : clearness());
+  fading.set(m, { cut, see });
+  m.opacityNode =
+    cut || keep
+      ? Fn(() => {
+          if (cut) Discard(cut());
+          Discard(see().lessThan(SOLID));
+          return float(1);
+        })()
+      : nearFade();
+  return m;
+};
+/** กล้องของชั้นโปร่งแสง: มุมเดียวกับกล้องหลัก แต่มองไกลแค่ตัวเอก */
+export const ghostCam = new THREE.PerspectiveCamera(46, 1, 0.25, 20);
+ghostCam.layers.set(GHOST);
+export function aimGhost() {
+  ghostCam.position.copy(camera.position);
+  ghostCam.quaternion.copy(camera.quaternion);
+  ghostCam.fov = camera.fov;
+  ghostCam.aspect = camera.aspect;
+  ghostCam.far = Math.max(6, camera.position.distanceTo(uPlayer.value) + 2);
+  ghostCam.updateProjectionMatrix();
+}
+/** สร้างเงาแฝดให้ทุกชิ้นที่โปร่งแสงได้ depth = ความลึกของภาพหลัก ใช้ตัดส่วนที่อยู่หลังของทึบ */
+export function makeGhosts(depth) {
+  const twins = new Map();
+  const twin = (m) => {
+    if (twins.has(m)) return twins.get(m);
+    const g = m.clone(),
+      { cut, see } = fading.get(m);
+    g.opacityNode = Fn(() => {
+      if (cut) Discard(cut());
+      const k = see(),
+        z = perspectiveDepthToViewZ(depth.sample(screenUV).x, cameraNearMain, cameraFarMain);
+      Discard(
+        k
+          .lessThan(0.004)
+          .or(k.greaterThanEqual(1))
+          .or(positionView.z.lessThan(z.sub(0.05))),
+      );
+      return min(k.div(SOLID), 1);
+    })();
+    Object.assign(g, {
+      transparent: true,
+      premultipliedAlpha: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      depthTest: false,
+      depthWrite: false,
+    });
+    twins.set(m, g);
+    return g;
+  };
+  const list = [];
+  scene.traverse((o) => {
+    if (o.isLight) o.layers.enable(GHOST);
+    if (o.isMesh && fading.has(o.material) && !o.userData.twin) list.push(o);
+  });
+  for (const o of list) {
+    let t;
+    if (o.isInstancedMesh) {
+      t = new THREE.InstancedMesh(o.geometry, twin(o.material), 1);
+      t.instanceMatrix = o.instanceMatrix;
+      t.instanceColor = o.instanceColor;
+      t.boundingSphere = o.boundingSphere;
+      Object.defineProperty(t, 'count', { get: () => o.count, set() {} });
+    } else if (o.isSkinnedMesh) {
+      t = new THREE.SkinnedMesh(o.geometry, twin(o.material));
+      t.bind(o.skeleton, o.bindMatrix);
+      t.boundingSphere = o.boundingSphere;
+      t.morphTargetInfluences = o.morphTargetInfluences;
+    } else t = new THREE.Mesh(o.geometry, twin(o.material));
+    t.frustumCulled = o.frustumCulled;
+    t.receiveShadow = o.receiveShadow;
+    t.layers.set(GHOST);
+    o.userData.twin = t;
+    o.add(t);
+  }
+  return list.length;
+}
+const cameraNearMain = float(camera.near),
+  cameraFarMain = float(camera.far);
 export const wind = (k) => {
   // k: น้ำหนักตามความสูง
   const p = positionLocal;

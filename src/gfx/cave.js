@@ -37,7 +37,7 @@ import {
 import * as C from '../world/cave';
 import { clamp, h2, lerp, makeRandom } from '../world/noise';
 import { ANTHILL, heightAt } from '../world/terrain';
-import { U, ball, chitin, compose, leafGeo, limb, nearFade, part, phy, pmrem, scene, shadowed, std, sun } from './stage.js';
+import { U, ball, chitin, compose, leafGeo, limb, fades, part, phy, pmrem, scene, shadowed, std, sun } from './stage.js';
 import { EYE } from './insects.js';
 import { soilH, soilN } from './ground.js';
 
@@ -341,7 +341,7 @@ const baked = (alb) => alb.mul(attribute('glow', 'vec3').add(attribute('glowB', 
         .mul(0.3)
         .add(0.85),
     );
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = alb;
   m.emissiveNode = baked(alb).mul(1.2);
   add(shadowed(new THREE.Mesh(bake(mergeGeometries(L)), m)));
@@ -405,7 +405,7 @@ const capMat = (a, b, k) => {
     under = smoothstep(0.1, -0.35, normalWorld.y),
     gill = sin(varying(uv().x).mul(180)).mul(0.25).add(0.75),
     dots = smoothstep(0.62, 0.72, mx_noise_float(positionGeometry.mul(5.5)).mul(0.5).add(0.5));
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = mix(color(b), color(a), y).mul(0.6);
   m.emissiveNode = mix(
     color(a)
@@ -424,7 +424,7 @@ const capMat = (a, b, k) => {
 };
 const stemMat = (a, k) => {
   const m = std({ roughness: 0.5 });
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = mix(color('#d8cbb4'), color(a), 0.25);
   m.emissiveNode = color(a)
     .mul(smoothstep(0.2, 2, positionGeometry.y))
@@ -643,7 +643,7 @@ export const amber = new THREE.Group();
   add(amber);
 }
 const loadM = honeyMat('#8a3602', '#ff9a0c', 0.5);
-loadM.opacityNode = nearFade();
+fades(loadM);
 export const loads = new THREE.InstancedMesh(ball(20, 14), loadM, 6);
 loads.frustumCulled = false;
 add(shadowed(loads));
@@ -682,7 +682,7 @@ add(shadowed(loads));
     silk = mx_noise_float(positionGeometry.mul(vec3(5, 5, 1.6)).add(r.mul(20)))
       .mul(0.5)
       .add(0.5);
-  m.opacityNode = nearFade();
+  fades(m);
   m.colorNode = mix(color('#c9a88c'), color('#efe0c8'), silk);
   // ตัวอ่อนข้างในเป็นเงาจางๆ
   const inner = smoothstep(0.75, 0.2, length(positionGeometry.mul(vec3(1.3, 1.3, 0.8)))).mul(0.5);
@@ -1024,7 +1024,7 @@ export function fling(pit, n = 14) {
       ),
     );
   const lm = std({ roughness: 0.8 });
-  lm.opacityNode = nearFade();
+  fades(lm);
   lm.colorNode = vertexColor();
   lm.emissiveNode = baked(vertexColor());
   add(shadowed(new THREE.Mesh(bake(mergeGeometries(L)), lm)));

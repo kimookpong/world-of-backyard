@@ -16,7 +16,7 @@ import {
   color,
 } from 'three/tsl';
 import { heightAt as HEIGHT, lerp, sstep, vn, openness, pathX, WATER_Y, toPot, POT } from '../world/terrain';
-import { QS, U, uPlayer, uCam, uCat, backlit, std, nearFade, wind, R, compose, chunked, upView, NOFX } from './stage.js';
+import { QS, U, uPlayer, uCam, uCat, backlit, std, fades, wind, R, compose, chunked, upView, NOFX } from './stage.js';
 
 /* ---------- หญ้า ---------- */
 function bladeGeo(seg, fold) {
@@ -90,7 +90,7 @@ function grassMat(tall) {
     .mul(vein)
     .mul(mix(1.25, 1, rib))
     .mul(tall ? mix(0.22, 1, smoothstep(0, 0.5, t)) : 1);
-  m.opacityNode = nearFade();
+  fades(m);
   m.normalNode = normalize(mix(normalView, upView, 0.42));
   m.emissiveNode = mix(U.trans, color('#e9c862'), smoothstep(0.93, 0.95, r))
     .mul(U.transI)

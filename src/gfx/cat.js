@@ -1,17 +1,14 @@
-/* เจ้าส้ม: แมวมีโครงกระดูก ทุกท่ามาจากตำแหน่งสะโพก อก หัว และอุ้งเท้า แล้วแก้ข้อต่อด้วย IK
-   ขนเป็น shell texturing รวมทุกชั้นไว้ใน SkinnedMesh เดียว */
+/* เจ้าส้ม: ผิวชิ้นเดียวทั้งตัวปั้นใน tools/cat (Blender) ท่าทางมาจาก catpose.js
+   ท่านั่ง หมอบ และย่อง มีทรงที่ปั้นเฉพาะเป็น morph ขนเป็น shell texturing ที่นอนไปตามแนวขนจริง */
 import * as THREE from 'three/webgpu';
 import {
-  Fn,
-  Discard,
-  abs,
   attribute,
   color,
   dot,
   float,
+  instanceIndex,
   length,
   max,
-  min,
   mix,
   mx_noise_float,
   normalLocal,
@@ -21,305 +18,438 @@ import {
   positionLocal,
   positionViewDirection,
   pow,
-  sin,
+  sRGBTransferEOTF,
   smoothstep,
+  tangentLocal,
+  texture,
+  uniform,
+  uv,
   varying,
   vec2,
+  vec3,
+  vertexColor,
 } from 'three/tsl';
-import { clamp, heightAt, lerp, sstep } from '../world/terrain';
-import { NOFX, QS, U, backlit, ball, phy, scene, shadowed, std } from './stage.js';
-import { fur, pinkM, sdfMesh, whiteM, whisk } from './giants.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clamp, heightAt, lerp, makeRandom, sstep } from '../world/terrain';
+import { NOFX, QS, U, backlit, camera, fades, limb, phy, scene, shadowed, std } from './stage.js';
+import { whiteM } from './giants.js';
+import { unpack } from './rig.js';
+import { BONES, POSES, V, solve, still } from './catpose.js';
+import modelUrl from '../assets/cat/cat.mesh?url';
+import tuftUrl from '../assets/cat/tufts.mesh?url';
+import colorUrl from '../assets/cat/cat-color.webp';
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const tabby = (c, white) => mix(mix(color('#b35a16'), color('#efa04a'), c), color('#fff3e0'), white);
+export { POSES };
+const [{ head: H, take }, tufts, colors] = await Promise.all([
+  unpack(modelUrl),
+  unpack(tuftUrl),
+  new THREE.TextureLoader().loadAsync(colorUrl),
+]);
+colors.colorSpace = THREE.SRGBColorSpace;
+colors.anisotropy = 4;
 
-/* ---------- ท่ายืนตอนผูกกระดูก ---------- */
-const BIND = {
-  hips: V(0, 20, -11),
-  chest: V(0, 20.5, 8),
-  head: V(0, 30.5, 17.5),
-  neckBase: V(0, 23, 11.5),
-  shoulder: V(4.2, 17, 9.5),
-  elbow: V(4.6, 9.6, 6.9),
-  fpaw: V(4.2, 1.7, 9.2),
-  hip: V(4.6, 17, -11.5),
-  knee: V(5.5, 10.6, -6.6),
-  ankle: V(5.2, 5.4, -14.2),
-  hpaw: V(5.2, 1.5, -11),
-  tail: [V(0, 22.5, -19), V(0, 23, -26), V(0, 23.5, -32.5), V(0, 24, -38.5), V(0, 24.5, -44)],
-};
-const flip = (v, s) => V(v.x * s, v.y, v.z);
-// กระดูกแต่ละชิ้น = ท่อนจาก a ไป b
-const BONES = [
-  { n: 'hips', a: BIND.hips, b: V(0, 20.2, -1) },
-  { n: 'chest', a: BIND.chest, b: V(0, 20.4, -1) },
-  { n: 'neck', a: BIND.neckBase, b: BIND.head },
-];
-for (const s of [1, -1]) {
-  const k = s > 0 ? 'L' : 'R',
-    p = (n) => flip(BIND[n], s);
-  BONES.push({ n: 'fu' + k, a: p('shoulder'), b: p('elbow') }, { n: 'fl' + k, a: p('elbow'), b: p('fpaw') });
-  BONES.push(
-    { n: 'hu' + k, a: p('hip'), b: p('knee') },
-    { n: 'hl' + k, a: p('knee'), b: p('ankle') },
-    { n: 'hf' + k, a: p('ankle'), b: p('hpaw') },
+/* ---------- รูปทรง ---------- */
+const geo = new THREE.InstancedBufferGeometry(),
+  noseGeo = new THREE.BufferGeometry();
+{
+  const n = H.verts,
+    [nv, ni] = H.nose;
+  for (const k of ['position', 'normal', 'color'])
+    noseGeo.setAttribute(k, new THREE.BufferAttribute(take(Float32Array, nv * 3), 3));
+  const p = take(Uint16Array, n * 4),
+    fix = H.fixes.map(() => take(Int16Array, n * 4)),
+    uvs = take(Uint16Array, n * 2),
+    nor = take(Int8Array, n * 4),
+    comb = take(Int8Array, n * 4),
+    fixN = H.fixes.map(() => take(Int8Array, n * 4)),
+    si = take(Uint8Array, n * 4),
+    sw = take(Uint8Array, n * 4),
+    idx = take(Uint16Array, H.index);
+  noseGeo.setIndex(new THREE.BufferAttribute(take(Uint16Array, ni), 1));
+  const spread = (src, size, f) => {
+    const o = new Float32Array(n * size);
+    for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) o[i * size + k] = f(src[i * 4 + k], k);
+    return new THREE.BufferAttribute(o, size);
+  };
+  geo.setAttribute(
+    'position',
+    spread(p, 3, (v, k) => H.lo[k] + (v / 65535) * H.ext),
   );
+  geo.setAttribute(
+    'normal',
+    spread(nor, 3, (v) => v / 127),
+  );
+  // แนวขนใช้ช่อง tangent เพราะ three หมุนตามกระดูกให้เอง
+  geo.setAttribute(
+    'tangent',
+    spread(comb, 4, (v, k) => (k === 3 ? 1 : v / 127)),
+  );
+  const len = new Float32Array(n);
+  for (let i = 0; i < n; i++) len[i] = (p[i * 4 + 3] / 65535) * H.furMax;
+  geo.setAttribute('fur', new THREE.BufferAttribute(len, 1));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2, true));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.morphTargetsRelative = true;
+  geo.morphAttributes.position = fix.map((a) => spread(a, 3, (v) => (v / 32767) * H.far));
+  geo.morphAttributes.normal = fixN.map((a) => spread(a, 3, (v) => v / 63));
 }
-for (let i = 0; i < 4; i++) BONES.push({ n: 't' + i, a: BIND.tail[i], b: BIND.tail[i + 1] });
-const IDX = Object.fromEntries(BONES.map((b, i) => [b.n, i]));
 
-const cap = (bone, a, b, r0, r1) => ({ bone, c: [a.x, a.y, a.z, b.x, b.y, b.z, r0, r1] });
-const PRIMS = [
-  cap('hips', V(0, 19.6, -11.5), V(0, 19, -2), 7.4, 7.0),
-  { bone: 'hips', e: [0, 18.6, -12.5, 7.8, 8, 7.4] },
-  cap('chest', V(0, 19, -2), V(0, 19.4, 8.5), 7.0, 7.2),
-  { bone: 'chest', e: [0, 17.4, 10.5, 5.6, 6.6, 4.6] },
-  cap('neck', BIND.neckBase, V(0, 28.5, 16), 5.8, 4.9),
-];
-for (const s of [1, -1]) {
-  const k = s > 0 ? 'L' : 'R',
-    p = (n) => flip(BIND[n], s);
-  PRIMS.push(cap('fu' + k, p('shoulder'), p('elbow'), 3.9, 2.6), cap('fl' + k, p('elbow'), V(4.2 * s, 2.6, 8.7), 2.5, 1.9));
-  PRIMS.push({ bone: 'fl' + k, e: [4.2 * s, 1.8, 10, 2.4, 1.8, 2.9] });
-  PRIMS.push({ bone: 'hu' + k, e: [4.9 * s, 14.4, -9.6, 3.7, 6.4, 6.2] }, cap('hu' + k, p('hip'), p('knee'), 4.6, 3.0));
-  PRIMS.push(cap('hl' + k, p('knee'), p('ankle'), 2.9, 1.8), cap('hf' + k, p('ankle'), V(5.2 * s, 2.0, -11.5), 1.8, 1.8), {
-    bone: 'hf' + k,
-    e: [5.2 * s, 1.6, -10.4, 2.2, 1.6, 2.9],
-  });
-}
-for (let i = 0; i < 4; i++) PRIMS.push(cap('t' + i, BIND.tail[i], BIND.tail[i + 1], 2.0 - i * 0.12, 1.88 - i * 0.12));
-
-const primDist = (p, x, y, z) => {
-  if (p.e) {
-    const [a, b, c, r, s, t] = p.e;
-    return (Math.hypot((x - a) / r, (y - b) / s, (z - c) / t) - 1) * Math.min(r, s, t);
-  }
-  const [a, b, c, a2, b2, c2, r0, r1] = p.c,
-    dx = a2 - a,
-    dy = b2 - b,
-    dz = c2 - c;
-  const q = clamp(((x - a) * dx + (y - b) * dy + (z - c) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
-  return Math.hypot(x - a - dx * q, y - b - dy * q, z - c - dz * q) - lerp(r0, r1, q);
-};
-
-function skinned(geo, shells) {
-  const pos = geo.attributes.position,
-    n = pos.count,
-    si = new Uint16Array(n * 4),
-    sw = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const x = pos.getX(i),
-      y = pos.getY(i),
-      z = pos.getZ(i),
-      w = new Map();
-    for (const p of PRIMS) {
-      const d = Math.max(0, primDist(p, x, y, z)),
-        k = Math.exp(-d * 0.95),
-        b = IDX[p.bone];
-      if (k > (w.get(b) ?? 0)) w.set(b, k);
+/* ---------- ขน ---------- */
+/** แผ่นเส้นขนต่อกันได้ทุกด้าน: แดง = ความสูงของเส้น เขียว = สีสุ่มต่อเส้น น้ำเงิน = ปอยขนก้อนใหญ่ */
+const strands = (() => {
+  const N = 256,
+    C = 64,
+    K = 48,
+    r = makeRandom(31),
+    pts = Array.from({ length: C * C }, () => [r(), r(), 0.45 + 0.55 * r(), r()]),
+    lump = Array.from({ length: K * K }, () => r()),
+    d = new Uint8Array(N * N * 4),
+    at = (i, j) => lump[(((j % K) + K) % K) * K + (((i % K) + K) % K)];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const u = (x / N) * C,
+        v = (y / N) * C,
+        i = Math.floor(u),
+        j = Math.floor(v);
+      let best = 0,
+        tint = 0;
+      for (let b = -1; b <= 1; b++)
+        for (let a = -1; a <= 1; a++) {
+          const q = pts[((j + b + C) % C) * C + ((i + a + C) % C)],
+            h = q[2] * (1 - Math.hypot(i + a + q[0] - u, j + b + q[1] - v) / 0.95);
+          if (h > best) {
+            best = h;
+            tint = q[3];
+          }
+        }
+      const s = (x / N) * K,
+        t = (y / N) * K,
+        a = Math.floor(s),
+        b = Math.floor(t),
+        fs = sstep(s - a, 0, 1),
+        ft = sstep(t - b, 0, 1);
+      d.set(
+        [
+          Math.min(1, best * 1.25) * 255,
+          tint * 255,
+          lerp(lerp(at(a, b), at(a + 1, b), fs), lerp(at(a, b + 1), at(a + 1, b + 1), fs), ft) * 255,
+          255,
+        ],
+        (y * N + x) * 4,
+      );
     }
-    const top = [...w].sort((a, b) => b[1] - a[1]).slice(0, 4),
-      sum = top.reduce((s, t) => s + t[1] ** 2, 0);
-    top.forEach(([b, k], j) => {
-      si[i * 4 + j] = b;
-      sw[i * 4 + j] = (k * k) / sum;
-    });
-  }
-  const g = new THREE.BufferGeometry(),
-    rep = (src, size, T) => {
-      const out = new T(src.length * shells);
-      for (let s = 0; s < shells; s++) out.set(src, s * src.length);
-      return new THREE.BufferAttribute(out, size);
-    };
-  g.setAttribute('position', rep(pos.array, 3, Float32Array));
-  g.setAttribute('normal', rep(geo.attributes.normal.array, 3, Float32Array));
-  g.setAttribute('skinIndex', rep(si, 4, Uint16Array));
-  g.setAttribute('skinWeight', rep(sw, 4, Float32Array));
-  const sh = new Float32Array(n * shells);
-  for (let s = 0; s < shells; s++) sh.fill(s / (shells - 1), s * n, (s + 1) * n);
-  g.setAttribute('shell', new THREE.BufferAttribute(sh, 1));
-  const src = geo.index.array,
-    idx = new Uint32Array(src.length * shells);
-  for (let s = 0; s < shells; s++) for (let i = 0; i < src.length; i++) idx[s * src.length + i] = src[i] + s * n;
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
-}
-
+  const t = new THREE.DataTexture(d, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+})();
 const root = new THREE.Group();
 scene.add(root);
-const shells = NOFX.has('fur') ? 2 : Math.max(4, Math.ceil(14 * QS.shells));
-const furMat = std({ roughness: 0.74 });
+const shells = NOFX.has('fur') ? 2 : Math.max(4, Math.round(9 * QS.shells)),
+  /** ชั้นขนที่วาดจริง ไกลแล้วใช้น้อยลง */
+  uShells = uniform(shells),
+  uCollar = uniform(0),
+  /** 1 = ขี่อยู่บนหัว ห้ามโปร่งแสง */
+  uWhole = uniform(0);
+geo.instanceCount = shells;
+const furM = std({ roughness: 0.78 });
 {
-  const t = varying(attribute('shell', 'float')),
-    p = positionGeometry,
-    len = 1.75;
-  furMat.positionNode = Fn(() => {
-    const q = positionLocal.add(normalize(normalLocal).mul(t.mul(len))).toVar();
-    q.y.subAssign(t.mul(t).mul(len * 0.4));
-    return q;
-  })();
-  furMat.opacityNode = Fn(() => {
-    const n = mx_noise_float(p.mul(3.1)).mul(0.5).add(0.5);
-    Discard(t.greaterThan(0.01).and(n.lessThan(t.mul(0.62).add(0.2))));
-    return float(1);
-  })();
-  const n = mx_noise_float(p.mul(0.17)),
-    ax = abs(p.x);
-  const body = smoothstep(-0.2, 0.35, sin(p.z.mul(1.02).add(p.y.mul(0.22)).add(n.mul(2.4))));
-  const legs = smoothstep(-0.2, 0.35, sin(p.y.mul(1.5).add(n.mul(1.6))));
-  const stripes = mix(legs, body, smoothstep(11, 14, p.y))
-    .mul(0.8)
-    .add(0.12);
-  const belly = smoothstep(13.6, 11.6, p.y.add(n)).mul(smoothstep(5, 3.2, ax));
-  const bib = smoothstep(4.8, 3, ax.add(n))
-    .mul(smoothstep(9.5, 12, p.z))
-    .mul(smoothstep(27.5, 24, p.y));
-  const socks = smoothstep(5.2, 3.6, p.y.add(n));
-  const tip = smoothstep(-41, -43.5, p.z);
-  const c = mix(tabby(stripes, max(belly, max(bib, socks))), color('#a34c10'), tip);
-  furMat.colorNode = c.mul(mix(0.5, 1.12, t));
+  const t = varying(float(instanceIndex).div(uShells.sub(1))),
+    C = H.collar,
+    off = positionGeometry.sub(vec3(...C.at)),
+    // ขนใต้ปลอกคอราบลง
+    band = smoothstep(1.5, 0.75, dot(off, vec3(...C.axis)).abs())
+      .mul(smoothstep(9.5, 8.5, length(off)))
+      .mul(uCollar),
+    len = attribute('fur', 'float').mul(band.mul(0.88).oneMinus());
+  furM.positionNode = positionLocal
+    .add(normalize(normalLocal).mul(t.mul(len).mul(0.62)))
+    .add(tangentLocal.xyz.mul(pow(t, 1.5).mul(len).mul(0.95)))
+    .sub(vec3(0, t.mul(t).mul(len).mul(0.12), 0));
+  const hair = texture(strands, uv().mul(H.unit / 0.155 / 64)),
+    lump = texture(strands, uv().mul(H.unit / 1.15 / 48)).b,
+    high = hair.r.mul(0.72).add(lump.mul(0.5));
+  fades(furM, () => t.greaterThan(0.01).and(high.lessThan(t.mul(0.86).add(0.1))), uWhole);
+  const c = texture(colors, uv()).rgb;
+  furM.colorNode = c
+    // ขนยาวโคนเข้ม ขนสั้นที่หน้าและอุ้งเท้าไม่ต้อง
+    .mul(mix(mix(0.94, 0.72, smoothstep(0.15, 0.9, varying(attribute('fur', 'float')))), 1.1, pow(t, 0.8)))
+    .mul(mix(0.9, 1.1, hair.g))
+    .mul(mix(0.9, 1.08, lump));
   const rim = pow(float(1).sub(max(dot(normalView, positionViewDirection), 0)), 2);
-  furMat.emissiveNode = c.mul(U.sunC).mul(U.sunI).mul(backlit(1.3)).mul(rim).mul(t).mul(0.2);
+  furM.emissiveNode = c.mul(U.sunC).mul(U.sunI).mul(backlit(1.3)).mul(rim).mul(t).mul(0.2);
 }
 const bones = BONES.map((b) => {
-  const o = new THREE.Bone();
-  o.position.copy(b.a);
-  return o;
-});
-const body = new THREE.SkinnedMesh(skinned(sdfMesh(PRIMS, 3.0, [-13, -1.2, -47.5], [13, 35, 18.5], 1.0), shells), furMat);
-bones.forEach((b) => root.add(b));
+    const o = new THREE.Bone();
+    o.position.copy(b.a);
+    root.add(o);
+    return o;
+  }),
+  BONE = Object.fromEntries(BONES.map((b, i) => [b.n, bones[i]])),
+  body = new THREE.SkinnedMesh(geo, furM);
 root.add(body);
 root.updateMatrixWorld(true);
-body.bind(new THREE.Skeleton(bones));
-body.frustumCulled = false;
-shadowed(body);
+const skeleton = new THREE.Skeleton(bones);
+body.bind(skeleton);
+body.boundingSphere = new THREE.Sphere(V(0, 18, -4), 46);
+body.receiveShadow = true;
+// เงาใช้ผิวชั้นเดียว ไม่ต้องวาดขนทุกชั้นซ้ำ
+{
+  const g = new THREE.BufferGeometry(),
+    m = std({ colorWrite: false, depthWrite: false });
+  for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+  g.setIndex(geo.index);
+  g.morphAttributes = geo.morphAttributes;
+  g.morphTargetsRelative = true;
+  m.positionNode = positionLocal.add(normalize(normalLocal).mul(attribute('fur', 'float').mul(0.45)));
+  const o = new THREE.SkinnedMesh(g, m);
+  o.bind(skeleton);
+  o.boundingSphere = body.boundingSphere;
+  o.castShadow = true;
+  o.morphTargetInfluences = body.morphTargetInfluences;
+  root.add(o);
+}
 
-/* ---------- หัว ---------- */
-const head = new THREE.Group();
-root.add(head);
-const headGeo = sdfMesh(
-  [
-    { e: [0, 2, 0, 6.7, 5.9, 6.2] },
-    { m: 1, e: [3.6, 0, 2.3, 3.5, 3.0, 3.4] },
-    { m: 1, e: [1.35, -1.1, 6.0, 1.9, 1.55, 1.8] },
-    { e: [0, -2.5, 5.2, 1.8, 1.25, 1.5] },
-    { e: [0, 1.0, 5.2, 1.7, 2, 2] },
-    { m: 1, c: [4.3, 5.6, -0.6, 5.9, 11.4, -1.0, 2.7, 0.25] },
-  ],
-  1.7,
-  [-10, -6, -8.5],
-  [10, 13.5, 9.5],
-  0.55,
-);
-head.add(
-  fur(headGeo, {
-    len: 1.05,
-    dens: 4.6,
-    shells: 13,
-    col: (p) => {
-      const ax = abs(p.x),
-        n = mx_noise_float(p.mul(0.4));
-      const brow = smoothstep(0.1, 0.5, sin(ax.mul(2.5).add(0.9))).mul(smoothstep(4, 5.6, p.y));
-      const chk = smoothstep(0, 0.5, sin(p.y.mul(2.1).add(ax.mul(0.9)))).mul(smoothstep(3.6, 5.2, ax));
-      const w = smoothstep(3.4, 1.9, length(vec2(ax.mul(0.85), p.y.add(1.6)))).mul(smoothstep(3.6, 5.2, p.z));
-      const ear = smoothstep(7, 8.4, p.y).mul(smoothstep(-0.5, 0.3, p.z.add(0.4)));
-      return mix(tabby(float(0.86).add(n.mul(0.15)).sub(brow.max(chk).mul(0.75)), w), color('#e8a08c'), ear.mul(0.85));
-    },
-  }),
-);
-const eyeM = phy({ roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 1.6 });
+/* ---------- ปอยขนปั้น ---------- */
+{
+  const { head: T, take } = tufts,
+    n = T.verts,
+    g = new THREE.BufferGeometry(),
+    pos = take(Uint16Array, n * 4),
+    fix = H.fixes.map(() => take(Int16Array, n * 4)),
+    nor = take(Int8Array, n * 4),
+    fixN = H.fixes.map(() => take(Int8Array, n * 4)),
+    tint = take(Uint8Array, n * 4),
+    vec3s = (src, f) => {
+      const o = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i * 3 + k] = f(src[i * 4 + k], k);
+      return new THREE.BufferAttribute(o, 3);
+    };
+  g.setAttribute(
+    'position',
+    vec3s(pos, (v, k) => T.lo[k] + (v / 65535) * T.ext),
+  );
+  g.setAttribute(
+    'normal',
+    vec3s(nor, (v) => v / 127),
+  );
+  g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(take(Uint8Array, n * 4), 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(take(Uint8Array, n * 4), 4, true));
+  g.setIndex(new THREE.BufferAttribute(take(Uint16Array, T.index), 1));
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = fix.map((a) => vec3s(a, (v) => (v / 32767) * T.far));
+  g.morphAttributes.normal = fixN.map((a) => vec3s(a, (v) => v / 63));
+  const m = std({ roughness: 0.8 }),
+    c = sRGBTransferEOTF(varying(attribute('tint', 'vec4')).rgb);
+  m.colorNode = c;
+  fades(m, null, uWhole);
+  const rim = pow(float(1).sub(max(dot(normalView, positionViewDirection), 0)), 2);
+  m.emissiveNode = c.mul(U.sunC).mul(U.sunI).mul(backlit(1.3)).mul(rim).mul(0.16);
+  const o = new THREE.SkinnedMesh(g, m);
+  o.bind(skeleton);
+  o.boundingSphere = body.boundingSphere;
+  o.morphTargetInfluences = body.morphTargetInfluences;
+  // ไม่ทอดเงาใส่กันเอง เงาแข็งระหว่างปอยทำให้ขนดูเป็นเกล็ด เงาบนพื้นมาจากตัวทอดเงาด้านบน
+  o.receiveShadow = true;
+  body.tufts = o;
+  // ปอยรอบคออยู่ท้ายแถว ซ่อนเมื่อสวมปลอกคอ
+  body.ruff = (worn) => g.setDrawRange(0, worn ? T.bare : T.index);
+  body.ruff(false);
+  root.add(o);
+}
+
+/* ---------- หน้า ---------- */
+const head = BONE.head,
+  [EX, EY, EZ, ER] = H.eye;
+const eyeM = phy({ roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 0.55 });
 {
   const p = positionGeometry,
-    slit = smoothstep(0.34, 0.26, length(vec2(p.x.mul(mix(2.5, 1.25, U.night)), p.y.mul(0.42)))),
-    r = length(p.xy);
-  const iris = mix(color('#d8e04a'), color('#5f8f2a'), smoothstep(0.25, 0.72, r)).mul(mix(1, 0.1, smoothstep(0.74, 0.84, r)));
-  eyeM.colorNode = mix(iris, color('#050403'), slit);
-  eyeM.emissiveNode = iris.mul(mix(0.12, 1.5, U.night)).mul(min(slit.oneMinus(), 1));
+    r = length(p.xy),
+    wide = mix(0.47, 0.64, U.night),
+    pupil = smoothstep(1.06, 0.94, length(vec2(p.x.div(wide), p.y.div(mix(0.56, 0.68, U.night))))),
+    a = normalize(p.xy.add(0.0001)),
+    ray = mx_noise_float(vec3(a.mul(7), r.mul(1.2)))
+      .mul(0.5)
+      .add(0.5),
+    iris = mix(mix(color('#f5c93a'), color('#dba024'), smoothstep(0.3, 0.6, r)), color('#80500e'), smoothstep(0.55, 0.86, r))
+      .mul(mix(0.78, 1.18, ray))
+      // หนังตาบนทอดเงาลงบนลูกตา
+      .mul(mix(1.12, 0.5, smoothstep(-0.1, 0.75, p.y))),
+    edge = smoothstep(0.76, 0.88, r),
+    glint = smoothstep(0.13, 0.09, length(normalView.xy.sub(vec2(-0.3, 0.34)))).add(
+      smoothstep(0.075, 0.045, length(normalView.xy.sub(vec2(0.26, -0.3)))).mul(0.45),
+    );
+  eyeM.colorNode = mix(mix(iris, color('#1c1407'), edge), color('#070504'), pupil);
+  eyeM.emissiveNode = iris
+    .mul(pupil.oneMinus())
+    .mul(edge.oneMinus())
+    .mul(mix(0.1, 0.8, U.night))
+    .add(glint.mul(mix(1.1, 0.5, U.night)));
 }
-const lidM = std({ roughness: 0.8 });
-lidM.colorNode = color('#c06a22');
+const lidM = std({ roughness: 0.85 });
+{
+  const y = positionGeometry.y;
+  lidM.colorNode = mix(
+    color('#4a2413'),
+    mix(color('#e8aa60'), color('#de9840'), smoothstep(0.2, 0.7, y)).mul(
+      mx_noise_float(positionGeometry.mul(14)).mul(0.1).add(1),
+    ),
+    smoothstep(0.13, 0.24, y),
+  );
+}
 const lids = [1, -1].map((s) => {
-  const e = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), eyeM);
-  e.scale.setScalar(2.05);
-  e.position.set(2.85 * s, 1.8, 5.15);
-  e.rotation.y = 0.2 * s;
-  const l = new THREE.Mesh(new THREE.SphereGeometry(2.17, 24, 14, 0, 6.283, 0, Math.PI / 2), lidM);
+  const e = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 26), eyeM);
+  e.scale.setScalar(ER);
+  e.position.set(EX * s, EY, EZ);
+  e.rotation.y = 0.16 * s;
+  const l = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, 6.283, 0, Math.PI / 2), lidM);
+  l.scale.setScalar(ER * 1.1);
   l.position.copy(e.position);
   l.rotation.order = 'YXZ';
-  l.rotation.y = 0.2 * s;
+  l.rotation.y = 0.16 * s;
+  l.rotation.z = -0.09 * s;
+  l.receiveShadow = true;
   head.add(e, l);
+  l.eye = e;
+  // หนังตาล่างยกขึ้นมาบรรจบตอนหลับ
+  const u = new THREE.Mesh(l.geometry, lidM);
+  u.scale.setScalar(ER * 1.07);
+  u.position.copy(e.position);
+  u.rotation.order = 'YXZ';
+  u.rotation.y = 0.16 * s;
+  u.receiveShadow = true;
+  head.add(u);
+  l.under = u;
   return l;
 });
-head.add(
-  new THREE.Mesh(ball(14, 10).scale(0.72, 0.46, 0.5).translate(0, -0.05, 8.05), pinkM),
-  whisk(2.4, [-1.3, 7.0], 5, 0.55, 9, whiteM),
-);
-/** ปลอกคอและกระดิ่ง โผล่เมื่อจบบท */
-const collar = new THREE.Group();
 {
-  const red = phy({ roughness: 0.5, clearcoat: 0.3 }),
-    gold = phy({ roughness: 0.22, metalness: 1, envMapIntensity: 1.6 });
-  red.colorNode = color('#c22a1c');
-  gold.colorNode = color('#e9b23c');
-  const ring = shadowed(new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.6, 10, 40), red));
-  ring.rotation.x = 1.05;
-  const bell = shadowed(new THREE.Mesh(new THREE.SphereGeometry(1.25, 24, 18), gold));
-  bell.position.set(0, -4.2, 5.6);
-  collar.add(ring, bell);
+  const m = phy({ roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.3 });
+  m.colorNode = vertexColor();
+  head.add(shadowed(new THREE.Mesh(noseGeo, m), false));
+  const L = [],
+    r = makeRandom(9);
+  for (const s of [1, -1]) {
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 2; j++) {
+        // หนวดงอกจากจุดบนแก้ม โค้งลงเล็กน้อย
+        const x = 1.35 + 0.42 * i,
+          y = -1.65 - 0.42 * j,
+          z = 7.0 - 0.28 * i,
+          far = 7.2 + i * 1.3 + r() * 1.2,
+          up = (0.16 - 0.24 * j + (r() - 0.5) * 0.1) * far;
+        L.push(
+          limb(
+            [
+              [x * s, y, z],
+              [(x + far * 0.5) * s, y + up * 0.62 + 0.35, z + 0.35],
+              [(x + far) * s, y + up * 0.8 - 0.75, z - 1.3],
+            ],
+            0.026,
+            0.005,
+            6,
+            4,
+          ),
+        );
+      }
+    for (let i = 0; i < 2; i++)
+      L.push(
+        limb(
+          [
+            [(2.1 + i * 0.6) * s, 2.75, 5.1],
+            [(2.9 + i * 1.1) * s, 5.0, 6.3],
+            [(3.9 + i * 1.6) * s, 6.6, 6.0],
+          ],
+          0.02,
+          0.004,
+          5,
+          4,
+        ),
+      );
+  }
+  head.add(new THREE.Mesh(mergeGeometries(L), whiteM));
+}
+
+/* ---------- ปลอกคอและกระดิ่ง โผล่เมื่อจบบท ติดกับกระดูกคอ ---------- */
+const collar = new THREE.Group(),
+  bell = new THREE.Group();
+{
+  const { at, axis, r } = H.collar,
+    red = phy({ roughness: 0.55, clearcoat: 0.25, side: THREE.DoubleSide }),
+    gold = phy({ roughness: 0.2, metalness: 1, envMapIntensity: 1.7 }),
+    dark = std({ roughness: 0.9 }),
+    A = V(...axis),
+    F = V(0, -axis[2], axis[1]),
+    N = 80,
+    pos = [],
+    vs = [],
+    idx = [],
+    // หน้าตัดสายหนังมน กว้าง 1.5 หนา 0.42
+    cut = Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      return [
+        Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.5 * 0.75,
+        Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.7 * 0.21,
+      ];
+    });
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2,
+      q = (i / N) * r.length,
+      k = Math.floor(q),
+      R = lerp(r[k], r[(k + 1) % r.length], q - k) + 0.32,
+      out = V(Math.sin(a), 0, 0).addScaledVector(F, Math.cos(a));
+    cut.forEach(([w, h], j) => {
+      const v = out
+        .clone()
+        .multiplyScalar(R + h)
+        .addScaledVector(A, w);
+      pos.push(v.x, v.y, v.z);
+      vs.push(w, h);
+      const b = (j + 1) % 12,
+        n = ((i + 1) % N) * 12;
+      idx.push(i * 12 + j, n + j, i * 12 + b, i * 12 + b, n + j, n + b);
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(vs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // ตะเข็บสองแนว
+  red.colorNode = mix(color('#b8231b'), color('#f3c9a0'), smoothstep(0.05, 0.03, uv().x.abs().sub(0.55).abs()).mul(0.6));
+  gold.colorNode = color('#eebb47');
+  dark.colorNode = color('#2a1606');
+  const ball = shadowed(new THREE.Mesh(new THREE.SphereGeometry(1.25, 32, 24), gold)),
+    ridge = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.1, 8, 40).rotateX(Math.PI / 2), gold),
+    loop = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.1, 8, 20), gold),
+    slot = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 1.3, 4, 10).rotateZ(Math.PI / 2), dark),
+    hole = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), dark);
+  loop.position.y = 1.45;
+  slot.position.set(0, -0.62, 1.03);
+  hole.position.set(0, -0.62, 1.05);
+  bell.add(ball, ridge, loop, slot, hole);
+  bell.position.copy(F).multiplyScalar(r[0] + 1.15);
+  collar.add(shadowed(new THREE.Mesh(g, red)), bell);
+  collar.position.set(...at).sub(BONES.find((b) => b.n === 'neck').a);
   collar.visible = false;
-  root.add(collar);
+  BONE.neck.add(collar);
 }
 
-/* ---------- ท่าต่างๆ ---------- */
-export const POSES = {
-  stand: { hy: 20, hz: -11, cy: 20.5, cz: 8, ey: 31, ez: 18, fz: 9.2, fx: 4.2, bz: -11, bx: 5.2, ank: 3.9, tail: 0.25, lid: 0 },
-  stalk: {
-    hy: 15.5,
-    hz: -11,
-    cy: 11.5,
-    cz: 9.5,
-    ey: 14.5,
-    ez: 22,
-    fz: 12,
-    fx: 4.8,
-    bz: -10,
-    bx: 5.8,
-    ank: 3.2,
-    tail: -0.05,
-    lid: 0.12,
-  },
-  sit: { hy: 9.6, hz: -7, cy: 21, cz: 4.5, ey: 34, ez: 9.5, fz: 9, fx: 3.5, bz: 2, bx: 7.6, ank: 1.4, tail: -0.5, lid: 0 },
-  loaf: { hy: 8.6, hz: -9, cy: 8.2, cz: 8, ey: 13.5, ez: 18, fz: 14, fx: 3.6, bz: -2, bx: 7.4, ank: 1.2, tail: -0.35, lid: 1 },
-  peek: { hy: 19, hz: -12, cy: 11, cz: 10, ey: 10.5, ez: 24, fz: 13, fx: 6.2, bz: -11, bx: 5.6, ank: 3.9, tail: 0.5, lid: 0 },
-};
-const cur = { ...POSES.sit };
-const q1 = new THREE.Quaternion();
-/** วางกระดูก i ให้ชี้จาก a ไป b โดยหมุนน้อยที่สุดจากท่าผูก */
-function place(name, a, b) {
-  const i = IDX[name],
-    d0 = V().subVectors(BONES[i].b, BONES[i].a).normalize(),
-    d1 = V().subVectors(b, a).normalize();
-  bones[i].position.copy(a);
-  bones[i].quaternion.copy(q1.setFromUnitVectors(d0, d1));
-}
-/** ข้อต่อสองท่อน: คืนตำแหน่งข้อกลาง */
-function joint(a, c, la, lb, pole) {
-  const d = V().subVectors(c, a),
-    L = clamp(d.length(), 0.5, (la + lb) * 0.998);
-  d.normalize();
-  const x = (la * la - lb * lb + L * L) / (2 * L),
-    h = Math.sqrt(Math.max(0, la * la - x * x));
-  const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
-  return a.clone().addScaledVector(d, x).addScaledVector(p, h);
-}
-const len = (a, b) => BIND[a].distanceTo(BIND[b]);
-const L = { fu: len('shoulder', 'elbow'), fl: len('elbow', 'fpaw'), hu: len('hip', 'knee'), hl: len('knee', 'ankle') };
-
+/* ---------- การขยับ ---------- */
+const cur = { ...POSES.sit },
+  mo = still(),
+  hang = new THREE.Quaternion();
 export const cat = {
   root,
   head,
   collar,
-  pos: V(0, 0, 0),
+  pos: V(),
   yaw: 0,
   pose: 'sit',
   speed: 0,
@@ -331,131 +461,106 @@ export const cat = {
   slow: 0,
   tailMood: 0,
   closed: 0,
+  /** ขี่อยู่บนหัว */
+  ridden: false,
+  flick: [0, 0],
   /** ตำแหน่งปลายจมูกในโลก */
   nose(o = V()) {
-    return head.localToWorld(o.set(0, 0, 8));
+    return head.localToWorld(o.set(0, -1, 7.8));
   },
   /** จุดนั่งบนหัวแมว */
   crown(o = V()) {
-    return head.localToWorld(o.set(0, 9.0, -0.6));
+    return head.localToWorld(o.set(0, 7.15, -0.3));
+  },
+  /** ก้อนทึบของตัวแมวในโลก กล้องใช้หลบ [x, y, z, รัศมี] */
+  blocks() {
+    return [
+      [BONE.hips, 8.6],
+      [BONE.chest, 8],
+      [head, 8.6],
+    ].map(([b, r]) => {
+      const p = b.getWorldPosition(V());
+      return [p.x, p.y, p.z, r];
+    });
   },
   update(dt, t) {
-    const k = 1 - Math.exp(-3.2 * dt),
+    const k = 1 - Math.exp(-3.4 * dt),
       target = POSES[this.pose];
     for (const key in cur) cur[key] = lerp(cur[key], target[key], k);
-    const v = this.speed,
-      moving = sstep(v, 0.3, 3),
-      crouch = sstep(cur.cy, 18, 12);
-    this.gait += (v * dt) / lerp(22, 16, crouch);
+    const moving = sstep(this.speed, 0.3, 3),
+      crouch = sstep(cur.cy, 17, 12);
+    this.gait += (this.speed * dt) / lerp(21, 15.5, crouch);
     const s = Math.sin(this.yaw),
       c = Math.cos(this.yaw),
-      bob = Math.sin(this.gait * Math.PI * 4) * 0.35 * moving,
-      breathe = Math.sin(t * 1.25) * 0.16;
-    // ระดับและความชันของพื้นใต้ตัว
-    const ground = (x, z) => heightAt(this.pos.x + x * c + z * s, this.pos.z - x * s + z * c);
-    const gf = (ground(4, 9) + ground(-4, 9)) / 2,
-      gb = (ground(5, -11) + ground(-5, -11)) / 2;
-    this.pos.y = lerp(this.pos.y, (gf + gb) / 2, 1 - Math.exp(-7 * dt));
+      // ระดับและความชันของพื้นใต้ตัว
+      ground = (x, z) => heightAt(this.pos.x + x * c + z * s, this.pos.z - x * s + z * c),
+      mean = (ground(4, 8) + ground(-4, 8) + ground(5, -10) + ground(-5, -10)) / 4;
+    this.pos.y = lerp(this.pos.y, mean, 1 - Math.exp(-7 * dt));
     root.position.copy(this.pos);
     root.rotation.y = this.yaw;
     const ry = this.pos.y;
-    const hips = V(Math.sin(this.gait * Math.PI * 2) * 0.5 * moving, cur.hy + bob + (gb - ry) * 0.8, cur.hz),
-      chest = V(-hips.x, cur.cy - bob + breathe + (gf - ry) * 0.8, cur.cz);
-    const mid = hips.clone().lerp(chest, 0.52);
-    mid.y += lerp(0.6, 2.2, crouch) * (cur.hy > cur.cy - 6 ? 1 : 0);
-    place('hips', hips, mid);
-    place('chest', chest, mid);
-    // แกนของอกและสะโพก ใช้หาจุดไหล่
-    const spine = V().subVectors(chest, hips).normalize(),
-      dirDown = V(0, -spine.z, spine.y);
-    const want = V(0, cur.ey + (gf - ry), cur.ez),
-      headP = want.addScaledVector(V(Math.sin(this.headYaw), 0, Math.cos(this.headYaw) - 1), 2.5);
-    place(
-      'neck',
-      chest
-        .clone()
-        .addScaledVector(spine, 2.4)
-        .add(V(0, 1.6, 0)),
-      headP.clone().add(V(0, -1.2, -1)),
-    );
-    head.position.copy(headP).add(V(0, 1.2, 0.4));
-    head.rotation.set(this.headPitch, this.headYaw, Math.sin(t * 0.35) * 0.05, 'YXZ');
-    collar.position.lerpVectors(chest, headP, 0.62).add(V(0, 0.6, 0.6));
-    collar.rotation.x = lerp(0.1, 0.7, crouch);
-    for (const side of [1, -1]) {
-      const n = side > 0 ? 'L' : 'R',
-        stride = lerp(9, 7, crouch) * moving;
-      const foot = (phase, z0, x0) => {
-        const f = (((this.gait + phase) % 1) + 1) % 1,
-          duty = 0.64;
-        const z = f < duty ? lerp(0.5, -0.5, f / duty) : lerp(-0.5, 0.5, sstep(f, duty, 1)),
-          lift = f < duty ? 0 : Math.sin(((f - duty) / (1 - duty)) * Math.PI) * lerp(3.4, 2.1, crouch) * moving;
-        const p = V(x0 * side, 0, z0 + z * stride);
-        p.y = ground(p.x, p.z) - ry + lift;
-        return p;
-      };
-      // ลำดับก้าวแบบแมว: หลังซ้าย หน้าซ้าย หลังขวา หน้าขวา
-      const fp = foot(side > 0 ? 0.25 : 0.75, cur.fz, cur.fx).add(V(0, 1.7, 0)),
-        hp = foot(side > 0 ? 0 : 0.5, cur.bz, cur.bx).add(V(0, 1.5, 0));
-      const sh = chest
-        .clone()
-        .add(V(4.2 * side, 0, 0))
-        .addScaledVector(dirDown, 3.2)
-        .addScaledVector(spine, 1.2);
-      const el = joint(sh, fp, L.fu, L.fl, V(side * 0.15, 0, -1));
-      place('fu' + n, sh, el);
-      place('fl' + n, el, fp);
-      const hi = hips
-        .clone()
-        .add(V(4.6 * side, 0, 0))
-        .addScaledVector(dirDown, 2.4);
-      const an = hp.clone().add(V(0, cur.ank, -lerp(4.6, 3.2, sstep(cur.ank, 2, 3.6))));
-      const kn = joint(hi, an, L.hu, L.hl, V(side * 0.35, 0.25, 1));
-      place('hu' + n, hi, kn);
-      place('hl' + n, kn, an);
-      place('hf' + n, an, hp);
-    }
-    let a = hips
-      .clone()
-      .addScaledVector(spine, -7.6)
-      .add(V(0, 1.6, 0));
-    a.y = Math.max(a.y, 2.6);
-    for (let i = 0; i < 4; i++) {
-      const ln = BIND.tail[i].distanceTo(BIND.tail[i + 1]),
-        lash = lerp(0.25, 0.85, this.tailMood);
-      const yaw =
-          Math.sin(t * lerp(1.1, 3.4, this.tailMood) - i * 0.7) * lash * (0.25 + i * 0.22) +
-          (cur.tail < -0.3 ? 0.75 * (i + 0.4) : 0),
-        up = cur.tail + i * lerp(0.1, 0.22, sstep(cur.tail, 0, 0.3));
-      const b = a.clone().add(V(Math.sin(yaw) * Math.cos(up), Math.sin(up), -Math.cos(yaw) * Math.cos(up)).multiplyScalar(ln));
-      b.y = Math.max(b.y, 2.0);
-      place('t' + i, a, b);
-      a = b;
-    }
     this.look(dt, crouch);
+    // หูกระดิกเป็นครั้งคราว ลู่เมื่อหงุดหงิดหรือย่อง
+    this.flick = this.flick.map((v) => (v > 0 ? v - dt * 4 : Math.random() < dt * 0.12 ? 1 : 0));
+    Object.assign(mo, {
+      t,
+      gait: this.gait,
+      moving,
+      headYaw: this.headYaw,
+      headPitch: this.headPitch,
+      headRoll: Math.sin(t * 0.35) * 0.05,
+      tailMood: this.tailMood,
+      breathe: Math.sin(t * (this.pose === 'loaf' ? 0.9 : 1.3)) * 0.14,
+      ears: this.flick.map((v) => Math.sin(Math.max(0, v) * Math.PI) * 0.6 + this.tailMood * 0.35 + crouch * 0.1),
+      ground: (x, z) => ground(x, z) - ry,
+    });
+    const at = solve(cur, mo);
+    for (const n in at) {
+      BONE[n].position.copy(at[n].p);
+      BONE[n].quaternion.copy(at[n].q);
+    }
+    H.fixes.forEach((n, i) => (body.morphTargetInfluences[i] = cur[{ sit: 'fixSit', loaf: 'fixLoaf', stalk: 'fixLow' }[n]]));
+    const far = camera.position.distanceTo(this.pos);
+    geo.instanceCount = uShells.value = far < 75 ? shells : far < 150 ? Math.ceil(shells * 0.6) : Math.ceil(shells * 0.4);
+    for (const o of [body, body.tufts]) if (o.userData.twin) o.userData.twin.visible = far < 60 && !this.ridden;
+    uCollar.value = collar.visible ? 1 : 0;
+    body.ruff(collar.visible);
+    uWhole.value = lerp(uWhole.value, this.ridden ? 1 : 0, 1 - Math.exp(-6 * dt));
+    // ท่าย่องคอหนาขึ้น ขยายสายตาม
+    collar.scale.setScalar(1.03 + cur.fixLow * 0.07);
+    // กระดิ่งห้อยลงตามแรงโน้มถ่วง แกว่งตามก้าว
+    bell.quaternion.copy(hang.copy(BONE.neck.quaternion).invert());
+    bell.rotateX(Math.sin(this.gait * Math.PI * 4) * 0.25 * moving);
   },
   look(dt, crouch) {
     const w = head.getWorldPosition(V()),
       dx = this.lookAt.x - w.x,
-      dz = this.lookAt.z - w.z;
-    const rel = Math.atan2(Math.sin(Math.atan2(dx, dz) - this.yaw), Math.cos(Math.atan2(dx, dz) - this.yaw)),
-      k = 1 - Math.exp(-3 * dt);
-    const asleep = this.pose === 'loaf';
-    this.headYaw = lerp(this.headYaw, asleep ? 0.35 : clamp(rel, -1.1, 1.1), k);
-    this.headPitch = lerp(
-      this.headPitch,
-      asleep ? 0.45 : clamp(-Math.atan2(this.lookAt.y - w.y, Math.hypot(dx, dz)), -0.4, 0.75),
-      k,
-    );
+      dz = this.lookAt.z - w.z,
+      face = Math.atan2(dx, dz) - this.yaw,
+      rel = Math.atan2(Math.sin(face), Math.cos(face)),
+      k = 1 - Math.exp(-3 * dt),
+      tilt = -Math.atan2(this.lookAt.y - w.y, Math.hypot(dx, dz)),
+      asleep = this.pose === 'loaf';
+    this.headYaw = lerp(this.headYaw, asleep ? 0.3 : clamp(rel, -1.05, 1.05), k);
+    this.headPitch = lerp(this.headPitch, asleep ? 0.3 : clamp(tilt, -0.35, 0.42), k);
     this.blink -= dt;
-    const dur = this.slow > 0 ? 1.9 : 0.4;
+    const dur = this.slow > 0 ? 1.9 : 0.34;
     if (this.blink < -dur) {
       this.blink = 2.5 + Math.random() * 4;
       this.slow = 0;
     }
     const b = this.blink < 0 ? Math.sin(Math.min(1, -this.blink / dur) * Math.PI) : 0;
     this.closed = lerp(this.closed, Math.max(cur.lid * 0.96, b), 1 - Math.exp(-16 * dt));
-    lids.forEach((l) => (l.rotation.x = lerp(-1.0 + crouch * 0.25, 1.1, this.closed)));
+    lids.forEach((l) => (l.rotation.x = lerp(-0.72, 0.26, this.closed)));
+    lids.forEach((l) => (l.under.rotation.x = Math.PI + lerp(1.15, 0.2, this.closed)));
+    // หลับแล้วลูกตายุบลงใต้ขน ไม่นูนเป็นลูก
+    lids.forEach((l) => {
+      l.position.z = l.under.position.z = l.eye.position.z = EZ - 0.4 * this.closed;
+    });
+    // ลูกตามองตามส่วนที่หัวหันไปไม่ถึง
+    const gx = clamp(tilt - this.headPitch, -0.3, 0.3) * 0.8,
+      gy = clamp(rel - this.headYaw, -0.35, 0.35) * 0.8;
+    lids.forEach((l, i) => l.eye.rotation.set(asleep ? 0 : gx, 0.16 * (i ? -1 : 1) + (asleep ? 0 : gy), 0));
   },
   blinkSlow() {
     this.slow = 1;

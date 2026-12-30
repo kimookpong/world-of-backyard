@@ -37,7 +37,7 @@ import {
   SPRINGS,
   heightAt,
 } from '../world/terrain';
-import { U, backlit, ball, leafGeo, limb, nearFade, part, phy, scene, shadowed, std } from './stage.js';
+import { U, backlit, ball, clearness, leafGeo, limb, fades, part, phy, scene, shadowed, std } from './stage.js';
 import { Bug, legSet } from './insects.js';
 import { fur } from './giants.js';
 
@@ -48,9 +48,9 @@ const at = (o, x, z, y = 0) => {
 };
 const plain = std({ roughness: 0.7, side: THREE.DoubleSide });
 plain.colorNode = vertexColor();
-plain.opacityNode = nearFade();
+fades(plain);
 const leafy = std({ roughness: 0.6, side: THREE.DoubleSide });
-leafy.opacityNode = nearFade();
+fades(leafy);
 leafy.colorNode = vertexColor().mul(mix(1, 0.72, smoothstep(0.7, 1, sin(uv().y.mul(50).sub(uv().x.sub(0.5).abs().mul(22))))));
 leafy.emissiveNode = vertexColor().mul(U.sunC).mul(U.sunI).mul(backlit(1.8)).mul(0.04);
 /** วงแสงอ่อนบอกว่าของชิ้นนี้หยิบได้ */
@@ -101,11 +101,13 @@ berryM.colorNode = mix(
   color('#e8443a'),
   smoothstep(-0.6, 0.8, positionGeometry.y).add(mx_noise_float(positionGeometry.mul(5)).mul(0.15)),
 );
+fades(berryM);
 const dewM = phy({ roughness: 0.02, transparent: true, opacity: 0.4, envMapIntensity: 2.4, clearcoat: 1, depthWrite: false });
 dewM.colorNode = color('#d6f0f4');
 dewM.emissiveNode = U.glow.mul(U.sunI).mul(backlit(5)).mul(0.1);
-const resinM = phy({ roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.86 });
+const resinM = phy({ roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.86, depthWrite: false });
 resinM.colorNode = color('#c8741a');
+resinM.opacityNode = clearness().mul(0.86);
 resinM.emissiveNode = color('#ff9a22').mul(U.sunI).mul(backlit(1.3)).mul(0.07);
 const petalG = leafGeo(
   2.0,
@@ -313,6 +315,7 @@ export const springs = SPRINGS.map((s) => {
   m.emissiveNode = color('#ffe04a')
     .mul(uv().y)
     .mul(U.sunI.mul(backlit(1.6)).mul(0.07).add(0.05));
+  fades(m);
   const o = shadowed(new THREE.Mesh(g, m)),
     base = heightAt(s.x, s.z),
     p = g.attributes.position;
@@ -420,6 +423,7 @@ export function updateRings(dt) {
 /* ---------- เศษกระถางขวางปาก + กระดิ่ง ---------- */
 const clay = std({ roughness: 0.86, side: THREE.DoubleSide });
 clay.colorNode = mix(color('#8d4524'), color('#c8754a'), mx_noise_float(positionGeometry.mul(0.5)).mul(0.5).add(0.5));
+fades(clay);
 export const shards = SHARDS.map(([x, z], i) => {
   const sh = new THREE.Shape(
     [
@@ -614,6 +618,7 @@ export const flags = [];
       0.05,
     ).rotateX(Math.PI / 2),
     fm = std({ side: THREE.DoubleSide, roughness: 0.6 });
+  fades(fm);
   fm.colorNode = vertexColor();
   fm.emissiveNode = vertexColor().mul(U.sunC).mul(U.sunI).mul(backlit(1.4)).mul(0.07);
   fm.positionNode = positionLocal.add(
@@ -637,7 +642,7 @@ export const flags = [];
   flags.push(flagsM);
   // โคมเมล็ดหญ้าสองข้างทาง สว่างตอนกลางคืน
   const seed = new THREE.MeshStandardNodeMaterial({ roughness: 0.5 });
-  seed.opacityNode = nearFade();
+  fades(seed);
   seed.colorNode = color('#ffcf7a');
   seed.emissiveNode = color('#ff9f2e').mul(mix(0.15, 3.2, U.night));
   const P = [],

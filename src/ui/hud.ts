@@ -37,6 +37,15 @@ export const SPECIES: Record<string, [string, string, string]> = {
   bird: ['นกกางเขนบ้าน', 'Copsychus saularis', 'ล่าเหยื่อกลางแจ้งตอนกลางวัน เห็นเงาวนให้รีบหลบ'],
 };
 
+/** รูปถ่ายของสัตว์แต่ละชนิด เรียงตาม ORDER ใน tools/ui/paper.py */
+const SHOTS = Object.keys(SPECIES);
+const photo = (id: string) => {
+  const i = SHOTS.indexOf(id);
+  return `<span class="photo" aria-hidden="true"><i style="background-position:${((i % 6) / 5) * 100}% ${(Math.floor(i / 6) / 2) * 100}%"></i></span>`;
+};
+/** คนพูดคือสัตว์ชนิดไหน */
+const FACES: Record<string, string> = { ปู่หอย: 'snail', มดน้อย: 'ant', ราชินีมด: 'queen', ส้ม: 'cat' };
+
 export function setGoal(g: Goal | null, done: boolean) {
   const html = g ? `${g.text}<small>${g.hint}</small>` : done ? 'เดินเล่นในสวนกับส้ม<small>กด E ใกล้ส้มเพื่อขึ้นขี่</small>' : '';
   if ($('goal').innerHTML !== html) $('goal').innerHTML = html;
@@ -137,7 +146,7 @@ export function toast(t: string) {
 let cardT = 0;
 export function showCard(id: string) {
   const [n, l, d] = SPECIES[id];
-  $('card').innerHTML = `<h2>${n}</h2><i>${l}</i><p>${d}</p>`;
+  $('card').innerHTML = `${photo(id)}<div><h2>${n}</h2><i>${l}</i></div><p>${d}</p>`;
   $('card').classList.add('on');
   clearTimeout(cardT);
   cardT = window.setTimeout(() => $('card').classList.remove('on'), 6000);
@@ -150,7 +159,11 @@ let lines: string[] = [],
   shownAt = 0;
 export const talking = () => lines.length > 0;
 function line() {
-  $('talk').innerHTML = `${who ? `<b>${who}</b>` : ''}${lines[0]}<small>กด E หรือคลิก</small>`;
+  const face = FACES[who];
+  $('talk').classList.toggle('faced', !!face);
+  $('talk').innerHTML =
+    `${face ? photo(face) : ''}${who ? `<b>${who}</b>` : ''}<span class="say">${lines[0]}</span>` +
+    `<small><kbd>E</kbd> ${lines.length > 1 ? 'ฟังต่อ' : 'ปิด'}</small>`;
   shownAt = performance.now();
 }
 export function talk(name: string, text: string[], done?: () => void) {
@@ -241,7 +254,7 @@ export function openPause(o: {
   const d = $<HTMLDialogElement>('pause'),
     all = Object.keys(SPECIES);
   d.innerHTML = `<h2>พัก</h2><div class="keys">${KEYS.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
-    <h3>สมุดบันทึก ${o.found.length}/${all.length} ชนิด, ลูกแก้ว ${o.marbles}/${MARBLE_TOTAL}</h3><div class="items">${all.map((k) => `<span>${o.found.includes(k) ? SPECIES[k][0] : 'ยังไม่เจอ'}</span>`).join('')}</div>
+    <h3>สมุดบันทึก ${o.found.length}/${all.length} ชนิด, ลูกแก้ว ${o.marbles}/${MARBLE_TOTAL}</h3><div class="album">${all.map((k) => (o.found.includes(k) ? `<figure>${photo(k)}<figcaption>${SPECIES[k][0]}</figcaption></figure>` : `<figure class="lack"><span class="photo"></span><figcaption>ยังไม่เจอ</figcaption></figure>`)).join('')}</div>
     <h3>ตั้งค่า</h3><label>ความละเอียดภาพ <select>${[
       ['low', 'ลื่นที่สุด'],
       ['mid', 'กลาง'],

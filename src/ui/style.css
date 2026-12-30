@@ -1,5 +1,5 @@
 :root {
-  --paper: #f6eeda;
+  --paper: #f3e9cf;
   --ink: #2c2a1c;
   --leaf: #3f5a22;
   --sun: #ffd27a;
@@ -92,8 +92,12 @@ button {
   color: var(--ink);
   background: var(--sun);
   border: 0;
-  border-radius: 10px;
+  border-radius: 13px 9px 14px 10px / 10px 14px 9px 13px;
   padding: 11px 24px;
+  box-shadow:
+    inset 0 1px 0 #fff3cf,
+    inset 0 -3px 0 #d99a35,
+    0 2px 4px rgba(40, 30, 5, 0.35);
   cursor: pointer;
 }
 button:hover:not([disabled]) {
@@ -108,21 +112,31 @@ input:focus-visible {
   outline-offset: 2px;
 }
 button[disabled] {
+  box-shadow: none;
   background: #cfc6a8;
   color: #6a664f;
   cursor: default;
 }
 button.quiet {
-  background: #e4d9bb;
+  background: #e4d5ab;
+  box-shadow:
+    inset 0 1px 0 #fbf3da,
+    inset 0 -3px 0 #bda671,
+    0 2px 4px rgba(40, 30, 5, 0.3);
 }
 kbd {
+  display: inline-block;
   font:
     600 12.5px 'Mali',
     sans-serif;
-  background: rgba(246, 238, 218, 0.94);
+  background: #fffaf0;
   color: var(--ink);
-  border-radius: 5px;
-  padding: 1px 7px;
+  border-radius: 7px 8px 6px 9px;
+  padding: 1px 8px;
+  box-shadow:
+    inset 0 -2px 0 #d9c69a,
+    0 1px 2px rgba(40, 30, 5, 0.45);
+  text-shadow: none;
 }
 .hud {
   opacity: 0;
@@ -223,7 +237,6 @@ kbd {
   transform: translateX(-50%);
   font-size: 18px;
   font-weight: 600;
-  text-shadow: 0 1px 10px #000c;
   white-space: nowrap;
 }
 #threat {
@@ -233,8 +246,6 @@ kbd {
   transform: translateX(-50%);
   font-weight: 600;
   font-size: 17px;
-  color: #ffd9a8;
-  text-shadow: 0 1px 10px #000d;
 }
 #toast {
   position: fixed;
@@ -243,27 +254,91 @@ kbd {
   transform: translateX(-50%);
   font-weight: 600;
   font-size: 17px;
-  text-shadow: 0 1px 10px #000d;
   opacity: 0;
   transition: opacity 0.35s;
   pointer-events: none;
   text-align: center;
   max-width: 80vw;
 }
+#toast,
+#prompt,
+#threat {
+  isolation: isolate;
+  padding: 7px 20px 8px;
+}
+#prompt:empty,
+#threat:empty,
+#toast:empty {
+  display: none;
+}
+#threat {
+  color: #9a2a1a;
+}
 #toast.on {
   opacity: 1;
+}
+/* กระดาษสาฝังใยและกลีบดอก ขอบฉีกมือ: ใช้ร่วมกันทุกกล่องข้อความ */
+#card,
+#talk,
+#toast,
+#prompt,
+#threat {
+  color: var(--ink);
+  text-shadow: none;
+}
+#card::before,
+#talk::before,
+#toast::before,
+#prompt::before,
+#threat::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url(../assets/ui/paper.webp) 0 0 / 420px;
+  filter: url(#torn) drop-shadow(0 1px 0 #fffdf0) drop-shadow(0 5px 9px rgba(20, 18, 0, 0.42));
+}
+/* รูปถ่ายขอบขาวแปะด้วยใบไม้ */
+.photo {
+  display: block;
+  position: relative;
+  width: 104px;
+  height: 104px;
+  padding: 6px;
+  background: #fffdf6;
+  box-shadow: 0 2px 5px rgba(50, 36, 10, 0.4);
+  transform: rotate(-3deg);
+}
+.photo i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url(../assets/ui/photos.webp) 0 0 / 600% 300%;
+}
+#card .photo::after,
+#talk .photo::after {
+  content: '';
+  position: absolute;
+  left: 18px;
+  top: -20px;
+  width: 78px;
+  height: 34px;
+  background: url(../assets/ui/leaf.webp) center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px rgba(40, 30, 5, 0.45));
+  transform: rotate(-9deg);
 }
 #card {
   position: fixed;
   right: 24px;
-  top: 200px;
-  width: min(310px, calc(100vw - 48px));
-  background: var(--paper);
-  color: var(--ink);
-  border-radius: 6px;
-  padding: 16px 18px 17px;
-  box-shadow: 0 10px 34px rgba(20, 18, 0, 0.35);
-  transform: translateX(calc(100% + 40px)) rotate(3deg);
+  top: 210px;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 16px;
+  align-items: center;
+  width: min(350px, calc(100vw - 48px));
+  padding: 26px 22px 20px 20px;
+  transform: translateX(calc(100% + 60px)) rotate(4deg);
   transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
 }
@@ -274,47 +349,77 @@ kbd {
   font-size: 23px;
   line-height: 1.25;
 }
-#card i {
+#card div i {
   font-size: 14px;
-  color: #5d5a40;
+  color: #6a5a34;
 }
 #card p {
-  margin-top: 8px;
-  font-size: 15px;
+  grid-column: 1 / -1;
+  margin-top: 14px;
+  font-size: 15.5px;
   line-height: 1.6;
 }
 #talk {
   position: fixed;
   left: 50%;
   bottom: 7%;
+  isolation: isolate;
   transform: translateX(-50%);
   z-index: 4;
-  width: min(680px, calc(100vw - 48px));
-  background: var(--paper);
+  width: min(700px, calc(100vw - 48px));
+  min-height: 118px;
+  background: none;
+  border-radius: 0;
   text-align: left;
   font-weight: 500;
   font-size: 18.5px;
   line-height: 1.65;
-  padding: 18px 24px 15px;
-  border-radius: 12px;
-  box-shadow: 0 10px 34px rgba(20, 18, 0, 0.4);
+  padding: 26px 30px 16px;
+}
+#talk.faced {
+  padding: 34px 30px 16px 158px;
+}
+#talk .photo {
+  position: absolute;
+  left: 26px;
+  top: -14px;
+  width: 116px;
+  height: 116px;
+}
+#talk .say {
+  display: block;
 }
 #talk:hover:not([disabled]) {
-  background: var(--paper);
+  background: none;
 }
 #talk:active:not([disabled]) {
   transform: translateX(-50%) translateY(1px);
 }
+/* ชื่อคนพูดบนป้ายไม้ปักกระถาง */
 #talk b {
-  display: block;
-  color: var(--leaf);
-  font-size: 15.5px;
+  position: absolute;
+  left: 26px;
+  top: -23px;
+  min-width: 108px;
+  padding: 5px 34px 5px 18px;
+  border: solid transparent;
+  border-width: 0;
+  background: url(../assets/ui/tag.webp) right center / 230px 100% no-repeat;
+  color: #4a2a10;
+  font-size: 17px;
+  line-height: 1.7;
+  text-shadow: 0 1px 0 #f3d39c;
+  filter: drop-shadow(0 3px 4px rgba(20, 18, 0, 0.4));
+  transform: rotate(-1.5deg);
+}
+#talk.faced b {
+  left: 152px;
 }
 #talk small {
   display: block;
   text-align: right;
-  font-size: 13.5px;
-  color: #6a664f;
+  font-size: 14px;
+  color: #6a5a34;
 }
 #talk[hidden] {
   display: none;
@@ -322,10 +427,14 @@ kbd {
 dialog {
   margin: auto;
   border: 0;
-  border-radius: 14px;
-  background: var(--paper);
+  border-radius: 9px 15px 8px 17px / 14px 8px 16px 9px;
+  background: var(--paper) url(../assets/ui/paper.webp) 0 0 / 420px;
   color: var(--ink);
   padding: 24px 28px;
+  box-shadow:
+    inset 0 0 0 1px #fffdf0,
+    inset 0 0 26px rgba(150, 112, 44, 0.24),
+    0 14px 40px rgba(20, 18, 0, 0.45);
   width: min(660px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: auto;
@@ -382,7 +491,15 @@ dialog p {
   gap: 7px 20px;
   font-size: 15px;
 }
+body:has(#talk:not([hidden])) #toast {
+  bottom: auto;
+  top: 96px;
+}
+body:has(#talk:not([hidden])) #prompt {
+  visibility: hidden;
+}
 .keys kbd {
+  box-shadow: inset 0 -2px 0 #55502f;
   background: var(--ink);
   color: var(--paper);
   margin-right: 6px;
@@ -721,4 +838,53 @@ label input[type='checkbox'] {
   width: 20px;
   height: 20px;
   accent-color: var(--leaf);
+}
+
+/* กล่องที่ไม่ใช่ปุ่มนูน */
+#talk,
+.tabs button,
+.piece .pick {
+  box-shadow: none;
+}
+/* สมุดภาพสัตว์ที่เคยเจอ */
+.album {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 14px 10px;
+}
+.album figure {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.album .photo {
+  width: 78px;
+  height: 78px;
+  padding: 4px;
+}
+.album figure:nth-child(even) .photo {
+  transform: rotate(2.5deg);
+}
+.album .lack .photo {
+  background: none;
+  box-shadow: inset 0 0 0 2px #cdb98a;
+}
+.album .lack {
+  color: #75673f;
+}
+@media (max-width: 760px) {
+  #talk.faced {
+    padding: 30px 20px 14px 118px;
+  }
+  #talk .photo {
+    left: 14px;
+    width: 90px;
+    height: 90px;
+  }
+  #talk.faced b {
+    left: 112px;
+  }
 }

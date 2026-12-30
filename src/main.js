@@ -2,12 +2,29 @@
 import * as THREE from 'three/webgpu';
 import * as W from './world/terrain';
 import { World, insidePot } from './world/colliders';
+import { clearSight } from './world/sight';
 import { caveCeil, inCave, isCave } from './world/cave';
 import { cave } from './gfx/cave.js';
 import { ANT } from './gfx/ants.js';
 import { createNest } from './nest.js';
 import { createFight } from './fight.js';
-import { LOD, QS, U, camera, lamp, quality, renderer, scene, setTime, sky, sun, uCam, uCat, uPlayer } from './gfx/stage.js';
+import {
+  LOD,
+  QS,
+  U,
+  camera,
+  lamp,
+  makeGhosts,
+  quality,
+  renderer,
+  scene,
+  setTime,
+  sky,
+  sun,
+  uCam,
+  uCat,
+  uPlayer,
+} from './gfx/stage.js';
 import './gfx/ground.js';
 import './gfx/grass.js';
 import { updateMimosa } from './gfx/props.js';
@@ -18,7 +35,7 @@ import { cat } from './gfx/cat.js';
 import { hero } from './gfx/hero.js';
 import * as X from './gfx/things.js';
 import { roller } from './gfx/foes.js';
-import { post, scenePass, uFocus, uHurt, uRange } from './gfx/post.js';
+import { post, ghostPass, scenePass, sceneDepth, uFocus, uHurt, uRange } from './gfx/post.js';
 import { Bird, Cat, Lady, LostAnts, Mouse, Rhino, Spider } from './creatures/brains';
 import {
   ELDER_AT,
@@ -82,7 +99,7 @@ const pl = {
   hurt: 0,
   grace: 0,
 };
-const cam = { yaw: 0.12, pitch: 0.2, dist: 7.8, auto: 0, room: 1, duel: 0 };
+const cam = { yaw: 0.12, pitch: 0.2, dist: 7.8, auto: 0, room: 1, duel: 0, lift: 0, near: 1 };
 /** ผลของชุดที่ใส่อยู่ คำนวณใหม่เมื่อเปลี่ยนชุด */
 let fx = O.effects(O.BASIC);
 /** หน้าต่างแต่งตัว: ช่องที่ดูอยู่ มุมที่ผู้เล่นหมุน และน้ำหนักการหันหน้าหากล้อง */
@@ -907,11 +924,19 @@ function moveCamera(dt, t, inp) {
       foc.x += (cam.fx ?? 0) * 0.26 * cam.duel;
       foc.z += (cam.fz ?? 0) * 0.26 * cam.duel;
     }
-    const pitch = lerp(cam.pitch, Math.max(cam.pitch, 0.4), cam.duel),
-      cp = Math.cos(pitch),
-      inside = insidePot(foc.x, foc.z);
+    let pitch = lerp(cam.pitch, Math.max(cam.pitch, 0.4), cam.duel);
+    const inside = insidePot(foc.x, foc.z);
     let D = cam.dist * big * (1 + 0.28 * cam.duel);
     if (inside) D = Math.min(D, 5.5);
+    // ตัวสัตว์ใหญ่ขวางกล้อง: เงยข้าม ขยับเข้า แล้วค่อยๆ หมุนออกด้านที่โล่ง
+    const free = inside || isCave(foc.x) ? null : clearSight(foc, cam.yaw, pitch, D, bulk());
+    if (free?.turn && cam.auto <= 0) cam.yaw += free.turn * 0.7 * dt;
+    cam.lift = lerp(cam.lift, free ? free.pitch - pitch : 0, cam.snap ? 1 : damp(free?.turn ? 8 : 2, dt));
+    const near = free ? free.dist / D : 1;
+    cam.near = near < cam.near || cam.snap ? near : lerp(cam.near, near, damp(2, dt));
+    pitch += cam.lift;
+    D *= cam.near;
+    const cp = Math.cos(pitch);
     tgt.set(foc.x + Math.sin(cam.yaw) * cp * D, foc.y + Math.sin(pitch) * D, foc.z + Math.cos(cam.yaw) * cp * D);
     if (inside) {
       const a = W.toPot(tgt.x, tgt.z);
@@ -971,6 +996,20 @@ function moveCamera(dt, t, inp) {
   sun.position.copy(sun.target.position).addScaledVector(U.sun.value, 150);
 }
 
+/** ก้อนทึบของสัตว์ใหญ่ที่กล้องต้องหลบ */
+function bulk() {
+  if (move === 'cat') return [];
+  const out = cat.blocks(),
+    add = (p, up, r) => out.push([p.x, p.y + up, p.z, r]);
+  add(snail.pos, 2.6, 3);
+  add(rhino.pos, 1.8, 2.8);
+  if (mouseB.state !== 'hidden') add(mouse.pos, 2.4, 3);
+  if (birdB.y < 6) add(bird.pos, 5, 4);
+  if (fight.roller.state !== 'gone') add(roller.pos, 1.4, 1.7);
+  add(X.spider.pos, 1.4, 2);
+  return out;
+}
+
 /** กล้องลองชุด: อยู่ทิศเดิมแต่เข้าใกล้ ตัวละครหันมาหาเอง จึงไม่ชนผนังหรือหญ้า */
 function dressCamera(dt) {
   const [h, D] = { head: [1.62, 3.7], top: [1.15, 3.7], back: [1.15, 4.4], feet: [0.5, 3.2], self: [1.6, 3] }[dressing.slot],
@@ -1016,6 +1055,7 @@ function updateGarden(dt, t, p) {
   cat.yaw = catB.yaw;
   cat.pose = move === 'cat' && catB.speed > 0.8 ? 'stand' : catB.pose;
   cat.speed = catB.speed;
+  cat.ridden = move === 'cat';
   cat.tailMood = catB.suspicion;
   if (cut || catB.state === 'friend') cat.lookAt.copy(p).setY(p.y + 1);
   else if (catB.suspicion > 0.2) cat.lookAt.set(catB.known[0], heightAt(...catB.known) + 1, catB.known[1]);
@@ -1522,6 +1562,7 @@ setTime(0);
 sunI = sun.intensity;
 night = 0;
 step(0.016, 0);
+makeGhosts(sceneDepth);
 {
   // เตรียม shader ของทุกอย่างล่วงหน้า รวมของที่ยังไม่โผล่ จะได้ไม่กระตุกกลางเกม
   const hidden = [],
@@ -1543,6 +1584,7 @@ step(0.016, 0);
       if (Number.isFinite(v)) $('load').value = v;
     });
   await scenePass.compileAsync(renderer);
+  await ghostPass.compileAsync(renderer);
   renderer.compileAsync = compile;
   post.render();
   hidden.forEach((o) => (o.visible = false));
