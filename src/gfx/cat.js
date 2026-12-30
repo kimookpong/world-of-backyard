@@ -33,6 +33,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, heightAt, lerp, makeRandom, sstep } from '../world/terrain';
 import { NOFX, QS, U, backlit, camera, fades, limb, phy, scene, shadowed, std } from './stage.js';
 import { whiteM } from './giants.js';
+import { withUrl } from '../core/assets';
 import { unpack } from './rig.js';
 import { BONES, POSES, V, solve, still } from './catpose.js';
 import modelUrl from '../assets/cat/cat.mesh?url';
@@ -43,7 +44,7 @@ export { POSES };
 const [{ head: H, take }, tufts, colors] = await Promise.all([
   unpack(modelUrl),
   unpack(tuftUrl),
-  new THREE.TextureLoader().loadAsync(colorUrl),
+  withUrl(colorUrl, (u) => new THREE.TextureLoader().loadAsync(u)),
 ]);
 colors.colorSpace = THREE.SRGBColorSpace;
 colors.anisotropy = 4;

@@ -56,6 +56,8 @@ npm run dev
 
 พารามิเตอร์ช่วยทดสอบ: `?q=low|mid|high`, `?webgl=1`, `?off=shadow,dof,bloom,fur,grass`, `?debug=1`
 
+ภาพเริ่มที่ระดับลื่นที่สุดทุกเครื่อง ผู้เล่นเปลี่ยนได้ในหน้าตั้งค่า ค่าเริ่มต้นอยู่ใน `src/core/settings.ts`
+
 แบบของเกมอยู่ที่ [design/GAME_DESIGN.md](design/GAME_DESIGN.md)
 
 ทุกครั้งที่ push เข้า `main` GitHub Actions จะทดสอบ บิลด์ และอัปเดตเว็บให้เอง
@@ -73,3 +75,17 @@ POSES=/tmp/cat-poses.json /Applications/Blender.app/Contents/MacOS/Blender -b --
 ```
 
 ใส่ `CACHE=โฟลเดอร์` ไว้หน้าคำสั่งส่งออก ถ้าแก้แค่ลายหรือปอยขนจะใช้ทรงที่ปั้นไว้แล้ว ไม่ต้องปั้นใหม่
+
+## ภาพหน้าโหลด
+
+หน้าโหลดอยู่ใน `src/ui/loading.ts` ใช้ภาพโปร่งที่ถ่ายจากโมเดลจริงในเกม ถ้าแก้หน้าตาตัวเอก มด ผีเสื้อ หรือเจ้าส้ม ให้ถ่ายใหม่โดยเปิด `npm run dev` ไว้แล้วสั่งสองขั้นนี้ (ต้องมี puppeteer-core, numpy และ Pillow)
+
+```bash
+PUPPETEER=ที่อยู่ของ-puppeteer-core.js node tools/ui/loading.mjs /tmp/wob-loading
+```
+
+```bash
+python3 tools/ui/loading.py /tmp/wob-loading
+```
+
+ขั้นที่สองพิมพ์ตำแหน่งตาเจ้าส้ม ถ้าต่างจากเดิมให้แก้ `.lids` ใน `src/ui/loading.css` ตาม

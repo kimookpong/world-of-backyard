@@ -6,7 +6,7 @@
     <link rel="icon" href="data:," />
     <title>World of Backyard</title>
   </head>
-  <body>
+  <body class="loading">
     <!-- ขอบกระดาษสาฉีกมือ ใช้กับกล่องข้อความ -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <filter id="torn" x="-5%" y="-10%" width="110%" height="120%">
@@ -15,15 +15,26 @@
       </filter>
     </svg>
     <div id="fade"></div>
+    <div id="loading">
+      <div class="back"></div>
+      <div class="scene" aria-hidden="true"></div>
+      <div class="shade"></div>
+      <div class="words">
+        <div class="logo">World of<br />Backyard</div>
+        <div class="now"><span class="stage" role="status">กำลังปลุกเจ้าส้ม</span><span class="count"></span></div>
+        <p class="tip"></p>
+      </div>
+      <button class="quiet" data-setup>ตั้งค่า</button>
+    </div>
     <div id="title">
       <h1>World of<br />Backyard</h1>
       <p>เราเป็นเด็กที่หลงเข้าไปในอาณาจักรจิ๋ว ในสวนหลังบ้านของตัวเอง เอาตัวรอดให้ได้ แล้วหาทางกลับบ้าน</p>
       <div class="row">
         <button id="continue" hidden>เล่นต่อ</button>
-        <button id="start" disabled>กำลังปลูกหญ้า</button>
+        <button id="start" disabled>เริ่มผจญภัย</button>
         <button id="face" class="quiet" hidden>ปรับหน้าตา</button>
+        <button class="quiet" data-setup>ตั้งค่า</button>
       </div>
-      <progress id="load" max="1" value="0" aria-label="ความคืบหน้าการโหลด"></progress>
     </div>
     <div id="hud" class="hud">
       <div id="guide">
@@ -49,6 +60,7 @@
     <button id="talk" hidden></button>
     <dialog id="bag"></dialog>
     <dialog id="pause"></dialog>
+    <dialog id="setup"></dialog>
     <dialog id="map"></dialog>
     <dialog id="dress"></dialog>
     <dialog id="end"></dialog>

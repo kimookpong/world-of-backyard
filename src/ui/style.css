@@ -79,12 +79,6 @@ h1 {
   gap: 12px;
   flex-wrap: wrap;
 }
-progress {
-  width: 260px;
-  height: 6px;
-  margin-top: 18px;
-  accent-color: var(--sun);
-}
 button {
   font:
     600 17px 'Mali',
@@ -504,26 +498,98 @@ body:has(#talk:not([hidden])) #prompt {
   color: var(--paper);
   margin-right: 6px;
 }
-label {
+/* ตั้งค่า: ใช้ทั้งหน้าก่อนเล่นและหน้าพัก */
+.settings label {
   display: flex;
   align-items: center;
   gap: 12px;
   font-size: 16px;
-  margin: 8px 0;
+  margin: 10px 0;
+  cursor: pointer;
 }
-label input[type='range'] {
-  flex: 1;
+.settings small {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #55523a;
+}
+.settings input {
   accent-color: var(--leaf);
 }
-select {
-  font:
-    500 16px 'Mali',
-    sans-serif;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1px solid #b5a97f;
+.looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 0;
+  border: 0;
+}
+.looks legend {
+  margin-bottom: 6px;
+  font-size: 16px;
+}
+.settings .looks label {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 11px 14px 12px;
+  border-radius: 9px 13px 8px 14px / 13px 8px 14px 9px;
   background: #fffaf0;
-  color: var(--ink);
+  box-shadow:
+    inset 0 0 0 1.5px #d9c69a,
+    0 1px 2px rgba(40, 30, 5, 0.18);
+}
+.looks input {
+  position: absolute;
+  opacity: 0;
+}
+.looks b {
+  font-size: 17px;
+}
+.settings .looks label:has(:checked) {
+  background: #e3ebbd;
+  box-shadow:
+    inset 0 0 0 2.5px var(--leaf),
+    0 2px 4px rgba(40, 30, 5, 0.25);
+}
+.looks label:has(:focus-visible) {
+  outline: 3px solid #7fb2ff;
+  outline-offset: 2px;
+}
+.settings .later {
+  min-height: 1.65em;
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: #8a4a12;
+}
+.settings .later:empty {
+  min-height: 6px;
+}
+.dial span {
+  width: 6.4em;
+}
+.dial input {
+  flex: 1;
+  min-width: 0;
+}
+.dial output {
+  width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tick input {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+details {
+  margin-top: 14px;
+}
+summary {
+  font-weight: 600;
+  font-size: 16px;
+  cursor: pointer;
+}
+details .keys {
+  margin-top: 10px;
 }
 .foot {
   display: flex;

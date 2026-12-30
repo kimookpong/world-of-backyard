@@ -22,6 +22,8 @@ import {
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U, backlit, ball, leafGeo, limb, part, phy, scene, shadowed, std } from './stage.js';
+import { withUrl } from '../core/assets';
+import { report } from '../core/loading';
 import { createRig, readModel } from './rig.js';
 import { BASIC, DYES, HAIRS, SKINS, SLOTS, STYLES } from '../game/outfit';
 import modelUrl from '../assets/hero/hero.mesh?url';
@@ -33,12 +35,13 @@ import moreReliefUrl from '../assets/hero/wardrobe-relief.webp';
 
 const load = new THREE.TextureLoader();
 async function fetchSet(mesh, colors, relief) {
-  const set = await Promise.all([readModel(mesh), load.loadAsync(colors), load.loadAsync(relief)]);
+  const set = await Promise.all([readModel(mesh), ...[colors, relief].map((f) => withUrl(f, (u) => load.loadAsync(u)))]);
   set[1].colorSpace = THREE.SRGBColorSpace;
   set[1].anisotropy = set[2].anisotropy = 8;
   return set;
 }
 const [model, colorMap, relief] = await fetchSet(modelUrl, colorUrl, reliefUrl);
+report('world', 0.75);
 
 const g = new THREE.Group(),
   body = new THREE.Group();

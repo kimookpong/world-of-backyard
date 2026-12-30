@@ -1,5 +1,6 @@
 import { LIMIT, RECIPES, canCraft, type Bag, type Body, type Craft } from '../game/survival';
 import { MARBLE_TOTAL, type Goal } from '../game/story';
+import { keyList, needsReload, reload, settingsHtml, wireSettings } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const NAMES: Record<keyof Bag, string> = {
@@ -220,53 +221,26 @@ export function openBag(bag: Bag, tools: Craft[], onCraft: (c: Craft) => void, o
 }
 
 /* ---------- พัก ---------- */
-const KEYS: [string, string][] = [
-  ['W A S D', 'เดิน'],
-  ['เมาส์', 'หันกล้อง ล้อเมาส์ซูม'],
-  ['Shift', 'ค้าง: วิ่ง (เสียงดัง) แตะ: กลิ้งหลบ'],
-  ['T', 'กลิ้งหลบ (ใช้แทนการแตะ Shift)'],
-  ['C', 'ย่อง / บินลง'],
-  ['Space', 'กระโดด / บินขึ้น / ร่อน'],
-  ['E', 'เก็บ คุย ปีน ขี่'],
-  ['Q', 'ค้างไว้เพื่อลากกลิ่น'],
-  ['F', 'เปิดปิดโคม'],
-  ['V', 'ค้างไว้เพื่อฉายแสงไกล'],
-  ['G', 'ปากรวดล่อความสนใจ'],
-  ['คลิก / X', 'จิ้มหอก ค้างแล้วปล่อยคือจิ้มแรง'],
-  ['Z', 'ค้างไว้เพื่อกางร่มกัน'],
-  ['R', 'ผิวปากเรียกเต่าทอง'],
-  ['H', 'ฟังสวน ให้เกสรลอยนำทาง'],
-  ['1 2', 'กิน ดื่ม'],
-  ['M', 'แผนที่ใหญ่'],
-  ['Tab', 'เป้ ประดิษฐ์ และแต่งตัว'],
-];
 export function openPause(o: {
   found: string[];
   marbles: number;
-  quality: string;
-  volume: number;
-  gentle: boolean;
-  onGentle(v: boolean): void;
-  onQuality(q: string): void;
   onVolume(v: number): void;
+  /** ปิดหน้านี้แล้วต้องโหลดสวนใหม่ */
+  onReload(): void;
   onReset(): void;
 }) {
   const d = $<HTMLDialogElement>('pause'),
     all = Object.keys(SPECIES);
-  d.innerHTML = `<h2>พัก</h2><div class="keys">${KEYS.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
+  d.innerHTML = `<h2>พัก</h2>${keyList()}
     <h3>สมุดบันทึก ${o.found.length}/${all.length} ชนิด, ลูกแก้ว ${o.marbles}/${MARBLE_TOTAL}</h3><div class="album">${all.map((k) => (o.found.includes(k) ? `<figure>${photo(k)}<figcaption>${SPECIES[k][0]}</figcaption></figure>` : `<figure class="lack"><span class="photo"></span><figcaption>ยังไม่เจอ</figcaption></figure>`)).join('')}</div>
-    <h3>ตั้งค่า</h3><label>ความละเอียดภาพ <select>${[
-      ['low', 'ลื่นที่สุด'],
-      ['mid', 'กลาง'],
-      ['high', 'สวยที่สุด'],
-    ]
-      .map(([v, t]) => `<option value="${v}" ${v === o.quality ? 'selected' : ''}>${t}</option>`)
-      .join('')}</select></label><label>เสียง <input type="range" min="0" max="1" step="0.05" value="${o.volume}" /></label>
-    <label><input type="checkbox" ${o.gentle ? 'checked' : ''} /> โหมดเดินเล่น: เจ็บครึ่งเดียว ศัตรูง้างท่านานขึ้น</label>
+    <h3>ตั้งค่า</h3><div class="settings">${settingsHtml()}</div>
     <div class="foot"><button data-a="go">เล่นต่อ</button><button class="quiet" data-a="reset">เริ่มใหม่ตั้งแต่ต้น</button></div>`;
-  d.querySelector('select')!.onchange = (e) => o.onQuality((e.target as HTMLSelectElement).value);
-  d.querySelector<HTMLInputElement>('input[type=range]')!.oninput = (e) => o.onVolume(+(e.target as HTMLInputElement).value);
-  d.querySelector<HTMLInputElement>('input[type=checkbox]')!.onchange = (e) => o.onGentle((e.target as HTMLInputElement).checked);
+  wireSettings(d, o.onVolume);
+  d.onclose = () => {
+    if (!needsReload()) return;
+    o.onReload();
+    reload();
+  };
   d.onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (b?.dataset.a === 'go') d.close();

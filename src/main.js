@@ -8,23 +8,7 @@ import { cave } from './gfx/cave.js';
 import { ANT } from './gfx/ants.js';
 import { createNest } from './nest.js';
 import { createFight } from './fight.js';
-import {
-  LOD,
-  QS,
-  U,
-  camera,
-  lamp,
-  makeGhosts,
-  quality,
-  renderer,
-  scene,
-  setTime,
-  sky,
-  sun,
-  uCam,
-  uCat,
-  uPlayer,
-} from './gfx/stage.js';
+import { LOD, QS, U, camera, lamp, makeGhosts, renderer, scene, setTime, sky, sun, uCam, uCat, uPlayer } from './gfx/stage.js';
 import './gfx/ground.js';
 import './gfx/grass.js';
 import { updateMimosa } from './gfx/props.js';
@@ -52,6 +36,8 @@ import {
 import { NECTAR_FULL, Signals } from './game/signals';
 import * as S from './game/survival';
 import { ELDER, ENDING, INTRO, currentGoal, nextMark } from './game/story';
+import { settings } from './core/settings';
+import { report } from './core/loading';
 import { SAVE_KEY, freshSave, parseSave } from './core/save';
 import { ambience, setVolume, sfx, startAudio } from './core/audio';
 import * as ui from './ui/hud';
@@ -70,7 +56,6 @@ let st = freshSave();
 let mode = 'title', // title | play | cut
   greet = 1;
 let move = 'foot'; // foot | spring | lady | cat
-const settings = { quality, volume: 0.7, gentle: false, ...JSON.parse(localStorage.getItem('wob.settings') || '{}') };
 const world = new World();
 world.shards = W.SHARDS.map(([x, z]) => ({ x, z, r: 3.4, down: false }));
 const sig = new Signals();
@@ -572,26 +557,8 @@ function openPause() {
   ui.openPause({
     found: [...found],
     marbles: st.marbles.length,
-    quality: settings.quality,
-    volume: settings.volume,
-    gentle: settings.gentle,
-    onGentle(v) {
-      settings.gentle = v;
-      store();
-    },
-    onQuality(q) {
-      settings.quality = q;
-      store();
-      save();
-      const u = new URL(location.href);
-      u.searchParams.delete('q');
-      location.replace(u);
-    },
-    onVolume(v) {
-      settings.volume = v;
-      setVolume(v);
-      store();
-    },
+    onVolume: setVolume,
+    onReload: save,
     onReset() {
       mode = 'title';
       localStorage.removeItem(SAVE_KEY);
@@ -599,7 +566,6 @@ function openPause() {
     },
   });
 }
-const store = () => localStorage.setItem('wob.settings', JSON.stringify(settings));
 el.addEventListener('pointerdown', (e) => {
   if (mode === 'title') return;
   if (e.button === 2) beamBtn = true;
@@ -611,9 +577,9 @@ el.addEventListener('pointerup', (e) => (e.button === 2 ? (beamBtn = false) : fi
 el.addEventListener('contextmenu', (e) => e.preventDefault());
 el.addEventListener('pointermove', (e) => {
   if (mode !== 'play' || (!locked && !e.buttons)) return;
-  const k = locked ? 0.0026 : 0.005;
+  const k = (locked ? 0.0026 : 0.005) * settings.sense;
   cam.yaw -= clamp(e.movementX, -200, 200) * k;
-  cam.pitch = clamp(cam.pitch + clamp(e.movementY, -200, 200) * k * 0.8, -0.35, 1.2);
+  cam.pitch = clamp(cam.pitch + clamp(e.movementY, -200, 200) * k * (settings.flip ? -0.8 : 0.8), -0.35, 1.2);
   cam.auto = 2.2;
 });
 addEventListener('wheel', (e) => !ui.anyDialog() && (cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 4, 20)), {
@@ -1562,11 +1528,13 @@ function cull() {
 
 /* ---------- เริ่ม ---------- */
 const stats = { boot: performance.now() };
+report('world', 0.9);
 setTime(0);
 sunI = sun.intensity;
 night = 0;
 step(0.016, 0);
 makeGhosts(sceneDepth);
+report('world', 1);
 {
   // เตรียม shader ของทุกอย่างล่วงหน้า รวมของที่ยังไม่โผล่ จะได้ไม่กระตุกกลางเกม
   const hidden = [],
@@ -1582,14 +1550,19 @@ makeGhosts(sceneDepth);
     }
   });
   const compile = renderer.compileAsync;
+  let base = 0,
+    share = 0.72;
   renderer.compileAsync = (s, c) =>
     compile.call(renderer, s, c, null, (...a) => {
       const v = typeof a[0] === 'object' ? a[0].loaded / a[0].total : a.length > 1 ? a[0] / a[1] : a[0];
-      if (Number.isFinite(v)) $('load').value = v;
+      if (Number.isFinite(v)) report('shaders', base + v * share);
     });
   await scenePass.compileAsync(renderer);
+  report('shaders', (base = share));
+  share = 1 - base;
   await ghostPass.compileAsync(renderer);
   renderer.compileAsync = compile;
+  report('shaders', 1);
   post.render();
   hidden.forEach((o) => (o.visible = false));
   offscreen.forEach((o) => (o.frustumCulled = true));
@@ -1651,7 +1624,7 @@ function begin(s) {
   $('title').classList.add('off');
   document.activeElement?.blur();
 }
-$('load').remove();
+report('ready', 1);
 $('continue').hidden = !old;
 $('continue').onclick = () => begin(old);
 $('face').hidden = false;

@@ -33,21 +33,16 @@ import {
   vertexColor,
 } from 'three/tsl';
 import { heightAt as HEIGHT, lerp, makeRandom } from '../world/terrain';
+import { running } from '../core/settings';
+import { report } from '../core/loading';
 
 const Q = new URLSearchParams(location.search);
-let stored = null;
-try {
-  stored = JSON.parse(localStorage.getItem('wob.settings') || 'null');
-} catch {
-  /* ค่าเสียก็ใช้ค่าเริ่มต้น */
-}
 export const NOFX = new Set((Q.get('off') || '').split(',')); // ?off=shadow,dof,bloom,fur,grass ใช้วัดต้นทุนทีละอย่าง
-export const quality = Q.get('q') || stored?.quality || (matchMedia('(pointer:coarse)').matches ? 'low' : 'high');
 export const QS = {
   low: { grass: 0.45, shadow: 1024, dpr: 1, samples: 0, dof: false, shells: 0.5, grassShadow: false, range: 30 },
   mid: { grass: 0.7, shadow: 2048, dpr: 1.25, samples: 4, dof: true, shells: 0.75, grassShadow: true, range: 40 },
   high: { grass: 1, shadow: 4096, dpr: 1.5, samples: 4, dof: true, shells: 1, grassShadow: true, range: 46 },
-}[quality] ?? { grass: 0.7, shadow: 2048, dpr: 1.25, samples: 4, dof: true, shells: 0.75, grassShadow: true, range: 40 };
+}[running];
 export const R = makeRandom(7);
 export const pick = (a) => a[Math.floor(R(a.length))];
 export const NORMAL = (x, z, o = new THREE.Vector3()) => {
@@ -61,6 +56,7 @@ export const renderer = new THREE.WebGPURenderer({
   powerPreference: 'high-performance',
 });
 await renderer.init();
+report('world', 0.2);
 renderer.setPixelRatio(Math.min(devicePixelRatio, QS.dpr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = !NOFX.has('shadow');

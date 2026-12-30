@@ -1,6 +1,7 @@
 /* โครงกระดูกของตัวเอก และตัวอ่านโมเดลจาก tools/hero
    โมเดลปั้นในท่ากางแขน แต่มุม 0 ของกระดูกทุกชิ้นคือยืนตรงแขนแนบตัว */
 import * as THREE from 'three/webgpu';
+import { grab } from '../core/assets';
 
 const PARENT = { hips: null, chest: 'hips', neck: 'chest', head: 'neck', hat: 'head' };
 for (const s of 'LR')
@@ -18,7 +19,7 @@ Object.assign(PARENT, { cape1: 'chest', cape2: 'cape1', cape3: 'cape2', wingL: '
 
 /** ไฟล์บีบแบบ gzip ข้างในคือ ความยาวหัวเรื่อง, JSON, แล้วตามด้วยข้อมูลจุดเรียงกัน */
 export async function unpack(url) {
-  const zip = (await fetch(url)).body.pipeThrough(new DecompressionStream('gzip')),
+  const zip = (await grab(url)).stream().pipeThrough(new DecompressionStream('gzip')),
     buf = await new Response(zip).arrayBuffer(),
     len = new DataView(buf).getUint32(0, true),
     head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)));

@@ -1,0 +1,530 @@
+/* หน้าโหลด --u คือหน่วยของฉาก ทุกชิ้นโตเล็กตามความสูงจอ */
+#loading {
+  --u: clamp(5px, 1vh, 11px);
+  --hero: calc(var(--u) * 24);
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  user-select: none;
+  background: #b5a869;
+  transition: opacity 1.1s ease-in 0.15s;
+}
+#loading .back {
+  position: absolute;
+  inset: -4%;
+  background: linear-gradient(#a18a55, #c4b96f 45%, #8a8a3c 72%, #5b4420);
+  animation: drift 16s ease-in-out infinite alternate;
+}
+#loading .back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+#loading img {
+  display: block;
+  pointer-events: none;
+}
+#loading .shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(75% 85% at 0% 0%, rgba(34, 32, 8, 0.72), transparent 70%),
+    linear-gradient(transparent 68%, rgba(24, 26, 6, 0.55));
+}
+@keyframes drift {
+  from {
+    transform: scale(1) translateX(-1%);
+  }
+  to {
+    transform: scale(1.06) translateX(1.2%);
+  }
+}
+
+/* วาดครบทุกชิ้นแล้วค่อยเผยพร้อมกัน */
+#loading .scene {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+#loading.drawn .scene {
+  opacity: 1;
+}
+
+/* แสงลอดใบไม้ */
+.rays i {
+  position: absolute;
+  top: -20%;
+  left: 52%;
+  width: 16vw;
+  height: 130%;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 170, 0.34), transparent);
+  transform: rotate(24deg);
+  animation: glow 7s ease-in-out infinite alternate;
+}
+.rays i:nth-child(2) {
+  left: 70%;
+  width: 9vw;
+  animation-duration: 5s;
+  animation-delay: -2s;
+}
+.rays i:nth-child(3) {
+  left: 86%;
+  width: 22vw;
+  animation-duration: 9s;
+  animation-delay: -5s;
+}
+@keyframes glow {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* เจ้าส้มค่อยๆ โผล่จากหลังกอหญ้า */
+#loading .cat {
+  position: absolute;
+  right: 5vw;
+  bottom: calc(var(--u) * 13);
+  width: calc(var(--u) * 70);
+}
+#loading .breathe {
+  position: relative;
+  transform-origin: 50% 100%;
+  animation: breathe 3.6s ease-in-out infinite alternate;
+}
+#loading .breathe > img {
+  width: 100%;
+}
+@keyframes breathe {
+  to {
+    transform: scale(1.012, 1.02);
+  }
+}
+/* กะพริบตา: แผ่นหนังตาสองภาพ (ครึ่งหลับ หลับ) เลื่อนผ่านช่อง */
+.lids {
+  position: absolute;
+  overflow: hidden;
+  left: 23.631%;
+  top: 7.812%;
+  width: 46.11%;
+  aspect-ratio: 320 / 218;
+  opacity: 0;
+  animation: lids-on 5.2s step-end infinite;
+}
+.lids img {
+  width: 100%;
+  animation: lids 5.2s step-end infinite;
+}
+@keyframes lids-on {
+  0%,
+  64.5%,
+  90.5% {
+    opacity: 0;
+  }
+  60%,
+  86% {
+    opacity: 1;
+  }
+}
+@keyframes lids {
+  0%,
+  60%,
+  86% {
+    transform: none;
+  }
+  61%,
+  87% {
+    transform: translateY(-50%);
+  }
+  63.5%,
+  89.5% {
+    transform: none;
+  }
+}
+
+/* หญ้าสองชั้น ลู่ลมคนละจังหวะ */
+.grass {
+  position: absolute;
+  left: -6vw;
+  right: -6vw;
+  bottom: 0;
+  transition: transform 1.2s cubic-bezier(0.5, 0, 0.8, 0.5);
+}
+.grass > div {
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  transform-origin: 50% 100%;
+  animation: sway 5.5s ease-in-out infinite alternate;
+}
+.grass img {
+  height: 100%;
+  flex: none;
+  margin: 0 calc(var(--u) * -9);
+}
+.grass img:nth-child(2) {
+  transform: translateY(5%) scale(1.12);
+  transform-origin: 50% 100%;
+}
+.grass img:nth-child(3) {
+  transform: scaleX(1.18);
+}
+.grass.mid {
+  height: calc(var(--u) * 41);
+}
+.grass.near {
+  height: calc(var(--u) * 25);
+  bottom: calc(var(--u) * -14);
+}
+.grass.near > div {
+  animation-duration: 3.8s;
+  animation-delay: -1.7s;
+}
+@keyframes sway {
+  from {
+    transform: skewX(-1.6deg);
+  }
+  to {
+    transform: skewX(1.9deg);
+  }
+}
+
+/* เถาวัลย์และขบวน */
+.path {
+  position: absolute;
+  inset: auto 0 calc(var(--u) * 5);
+  height: calc(var(--u) * 14);
+}
+.stem {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.stem > div {
+  width: 100%;
+  height: 100%;
+}
+.stem img {
+  height: 100%;
+  width: max(104vw, calc(var(--u) * 280));
+}
+.party {
+  position: absolute;
+  inset: 0;
+}
+.walk {
+  position: absolute;
+  overflow: hidden;
+}
+.walk img {
+  height: 100%;
+  animation: walk 0.8s steps(var(--n)) infinite;
+}
+@keyframes walk {
+  to {
+    transform: translateX(-100%);
+  }
+}
+.hero {
+  --n: 16;
+  height: var(--hero);
+  width: calc(var(--hero) * 168 / 300);
+  left: calc(var(--hero) * -0.32);
+  bottom: calc(var(--u) * 8.6);
+}
+.ant {
+  --n: 12;
+  height: calc(var(--hero) * 0.42);
+  width: calc(var(--hero) * 0.42 * 157 / 130);
+  bottom: calc(var(--u) * 8);
+}
+.ant img {
+  animation-duration: 0.52s;
+}
+.a1 {
+  left: calc(var(--hero) * -1.02);
+}
+.a2 {
+  left: calc(var(--hero) * -1.62);
+}
+.a3 {
+  left: calc(var(--hero) * -2.2);
+}
+.a2 img {
+  animation-delay: -0.2s;
+}
+.a3 img {
+  animation-delay: -0.37s;
+}
+.leaf {
+  position: absolute;
+  width: calc(var(--u) * 15 * var(--size));
+  bottom: calc(var(--u) * 3.6);
+  filter: brightness(1.25) saturate(1.1);
+  transform-origin: 0 50%;
+  transform: rotate(calc(var(--turn) * -1)) scale(0);
+  transition: transform 0.7s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.leaf.up {
+  bottom: calc(var(--u) * 7);
+  transform: rotate(var(--turn)) scale(0);
+}
+.leaf img {
+  width: 100%;
+}
+.leaf.open {
+  transform: rotate(calc(var(--turn) * -1)) scale(1);
+}
+.leaf.up.open {
+  transform: rotate(var(--turn)) scale(1);
+}
+
+/* ยอดอ่อนที่ปลายเถา */
+.bud {
+  position: absolute;
+  left: calc(var(--u) * -1.6);
+  bottom: calc(var(--u) * 7.2);
+  width: calc(var(--u) * 6);
+}
+.bud img {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  filter: brightness(1.45);
+  transform-origin: 0 50%;
+  transform: rotate(-38deg);
+}
+.bud img + img {
+  transform: rotate(16deg) scale(0.8);
+}
+
+/* ผีเสื้อบินผ่าน */
+.flight {
+  position: absolute;
+  top: 34%;
+  left: 0;
+  width: 100%;
+  animation: cross 19s linear infinite;
+  animation-delay: -5s;
+}
+.hover {
+  width: calc(var(--u) * 11);
+  animation: hover 2.3s ease-in-out infinite alternate;
+}
+.walk.fly {
+  --n: 8;
+  position: relative;
+  height: calc(var(--u) * 9);
+  width: calc(var(--u) * 9 * 169 / 130);
+}
+.fly img {
+  animation-duration: 0.42s;
+}
+@keyframes cross {
+  from {
+    transform: translate(-14%, 26vh) rotate(-7deg);
+  }
+  50% {
+    transform: translate(45%, 4vh) rotate(3deg);
+  }
+  to {
+    transform: translate(108%, -16vh) rotate(-9deg);
+  }
+}
+@keyframes hover {
+  to {
+    transform: translateY(calc(var(--u) * -5));
+  }
+}
+
+/* ละอองเกสร */
+.motes i {
+  position: absolute;
+  bottom: 6%;
+  width: calc(var(--u) * 1.5);
+  height: calc(var(--u) * 1.5);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 246, 200, 0.95), rgba(255, 224, 130, 0.4) 40%, transparent 70%);
+  animation: mote 9s linear infinite;
+}
+.motes i:nth-child(1) {
+  left: 6%;
+  animation-delay: -1s;
+}
+.motes i:nth-child(2) {
+  left: 17%;
+  animation-delay: -6.4s;
+  animation-duration: 12s;
+}
+.motes i:nth-child(3) {
+  left: 29%;
+  animation-delay: -3s;
+}
+.motes i:nth-child(4) {
+  left: 41%;
+  animation-delay: -8s;
+  animation-duration: 11s;
+}
+.motes i:nth-child(5) {
+  left: 52%;
+  animation-delay: -4.6s;
+}
+.motes i:nth-child(6) {
+  left: 63%;
+  animation-delay: -0.4s;
+  animation-duration: 13s;
+}
+.motes i:nth-child(7) {
+  left: 74%;
+  animation-delay: -5.5s;
+}
+.motes i:nth-child(8) {
+  left: 85%;
+  animation-delay: -2.2s;
+  animation-duration: 10s;
+}
+.motes i:nth-child(9) {
+  left: 95%;
+  animation-delay: -7.1s;
+}
+@keyframes mote {
+  from {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(5vw, -45vh) scale(1.2);
+  }
+  to {
+    transform: translate(-2vw, -92vh) scale(0.7);
+    opacity: 0;
+  }
+}
+
+/* ตัวหนังสือ */
+#loading .words {
+  position: absolute;
+  top: clamp(22px, 5.5vh, 60px);
+  left: clamp(22px, 5vw, 72px);
+  max-width: min(30em, calc(100vw - 44px));
+  text-shadow: 0 2px 14px rgba(28, 24, 0, 0.6);
+  transition: opacity 0.5s;
+}
+#loading .logo {
+  font-size: clamp(38px, 8.4vh, 84px);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+#loading .now {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: clamp(12px, 2.6vh, 24px);
+  font-size: clamp(18px, 2.7vh, 24px);
+  font-weight: 600;
+}
+#loading .count {
+  color: var(--sun);
+  font-variant-numeric: tabular-nums;
+}
+#loading .tip {
+  min-height: 3.2em;
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.6;
+  transition: opacity 0.35s;
+}
+#loading .tip.swap {
+  opacity: 0;
+}
+#loading > button {
+  position: absolute;
+  top: clamp(18px, 4vh, 40px);
+  right: clamp(18px, 3vw, 44px);
+}
+#loading.failed .now {
+  max-width: 24em;
+  line-height: 1.6;
+}
+#loading.failed .walk img {
+  animation-play-state: paused;
+}
+
+/* พร้อมแล้ว: แหวกหญ้าเข้าไปในสวนจริง */
+#loading.ready {
+  pointer-events: none;
+}
+#loading.open {
+  opacity: 0;
+}
+#loading.open .words,
+#loading.open > button {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+#loading.open .grass.near {
+  transform: translateY(90%) scale(1.5);
+}
+#loading.open .grass.mid {
+  transform: translateY(75%) scale(1.25);
+}
+#loading .path,
+#loading .cat {
+  transition:
+    transform 1s cubic-bezier(0.5, 0, 0.8, 0.5),
+    opacity 0.6s;
+}
+#loading.open .path {
+  transform: translateY(calc(var(--u) * 45)) scale(1.3);
+}
+#loading.open .cat {
+  transform: translateY(80%);
+}
+.loading #title {
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  #loading {
+    --hero: calc(var(--u) * 17);
+  }
+  #loading .cat {
+    right: 50%;
+    width: calc(var(--u) * 54);
+    margin-right: calc(var(--u) * -27);
+  }
+  #loading .now {
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  #loading .logo {
+    font-size: clamp(38px, 12vw, 72px);
+  }
+  #loading > button {
+    top: auto;
+    bottom: 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading .back,
+  #loading .breathe,
+  #loading .rays i,
+  #loading .grass > div,
+  #loading .motes i,
+  #loading .flight,
+  #loading .hover,
+  #loading .walk img {
+    animation: none;
+  }
+  #loading .flight {
+    display: none;
+  }
+}
