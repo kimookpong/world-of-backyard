@@ -1057,7 +1057,11 @@ function updateGarden(dt, t, p) {
   cat.speed = catB.speed;
   cat.ridden = move === 'cat';
   cat.tailMood = catB.suspicion;
-  if (cut || catB.state === 'friend') cat.lookAt.copy(p).setY(p.y + 1);
+  if (cat.ridden) {
+    // คนขี่อยู่บนหัว มองทางข้างหน้าแทนการมองหาคนขี่
+    const a = catB.yaw + Math.sin(t * 0.3) * 0.18;
+    cat.lookAt.set(catB.x + Math.sin(a) * 60, cat.pos.y + 24, catB.z + Math.cos(a) * 60);
+  } else if (cut || catB.state === 'friend') cat.lookAt.copy(p).setY(p.y + 1);
   else if (catB.suspicion > 0.2) cat.lookAt.set(catB.known[0], heightAt(...catB.known) + 1, catB.known[1]);
   else
     cat.lookAt.set(

@@ -533,13 +533,16 @@ export const cat = {
     bell.rotateX(Math.sin(this.gait * Math.PI * 4) * 0.25 * moving);
   },
   look(dt, crouch) {
-    const w = head.getWorldPosition(V()),
-      dx = this.lookAt.x - w.x,
-      dz = this.lookAt.z - w.z,
+    // วัดจากที่ตั้งหัวตามท่า ไม่ใช่หัวที่หันไปแล้ว ไม่งั้นผลของเฟรมก่อนย้อนมาพลิกทิศจนหน้าสั่น
+    const dx = this.lookAt.x - this.pos.x - Math.sin(this.yaw) * cur.ez,
+      dz = this.lookAt.z - this.pos.z - Math.cos(this.yaw) * cur.ez,
+      flat = Math.hypot(dx, dz),
       face = Math.atan2(dx, dz) - this.yaw,
-      rel = Math.atan2(Math.sin(face), Math.cos(face)),
+      near = Math.atan2(Math.sin(face), Math.cos(face)),
+      // เป้าอยู่หลังตรงๆ ให้หันข้างเดิมต่อ เป้าอยู่ใต้หัวพอดีให้มองตรง
+      rel = (Math.abs(near) > 2.6 && near * this.headYaw < 0 ? -near : near) * sstep(flat, 1.5, 7),
       k = 1 - Math.exp(-3 * dt),
-      tilt = -Math.atan2(this.lookAt.y - w.y, Math.hypot(dx, dz)),
+      tilt = -Math.atan2(this.lookAt.y - this.pos.y - cur.ey, flat),
       asleep = this.pose === 'loaf';
     this.headYaw = lerp(this.headYaw, asleep ? 0.3 : clamp(rel, -1.05, 1.05), k);
     this.headPitch = lerp(this.headPitch, asleep ? 0.3 : clamp(tilt, -0.35, 0.42), k);
